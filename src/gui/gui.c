@@ -1706,7 +1706,13 @@ GUI_String_Get_ByIndex(int16 stringID)
 		case -52: return (g_gameConfig.scrollAlongScreenEdge) ? "Screen" : "Viewport";
 		case -53: onoff = g_gameConfig.autoScroll; break;
 		case -58: onoff = g_hardware_effects; break;
-		case -59: onoff = g_radio_voices; break;
+		case -59:
+			if (!g_radio_voices)
+				return "Off";
+			if (g_radio_voice_set == RADIO_VOICES_PIPER) return "Piper";
+			if (g_radio_voice_set == RADIO_VOICES_KOKORO) return "Kokoro";
+			return "Both";
+
 		case -76: onoff = g_show_fps; break;
 		case -77: onoff = g_floating_log; break;
 

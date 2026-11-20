@@ -34,6 +34,7 @@ enum RadioKind {
 };
 
 extern void AudioA5_LoadRadioVoices(const char *dataDir);
+extern void AudioA5_ReloadRadioVoices(void);
 extern int AudioA5_RadioVoiceCount(void);
 extern bool AudioA5_PlayRadio(int voiceSeed, enum RadioKind kind, float volume);
 extern void AudioA5_PlayThump(float volume, float pan);

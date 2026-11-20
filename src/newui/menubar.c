@@ -890,7 +890,7 @@ MenuBar_CreateGameControls(void)
 	 * 46, 56, 116  -- sidebar scale label, slider.
 	 * 47, 57, 117  -- viewport scale label, slider.
 	 * 48, 58       -- hardware effects label, off/on.  Only with the OpenGL driver.
-	 * 49, 59       -- radio voices label, off/on.
+	 * 49, 59       -- radio voices label, off/both/Piper/Kokoro.
 	 * 66, 76, 67, 77 -- FPS counter label, off/on; floating message log label, off/on.
 	 *
 	 * 60, 70   -- health bars label, off/on/always on.
@@ -1250,7 +1250,18 @@ MenuBar_TickGameControls(void)
 		case 0x8000 | 52: g_gameConfig.scrollAlongScreenEdge ^= 0x1; break;
 		case 0x8000 | 53: g_gameConfig.autoScroll ^= 0x1; break;
 		case 0x8000 | 58: g_hardware_effects = !g_hardware_effects; break;
-		case 0x8000 | 59: g_radio_voices = !g_radio_voices; break;
+		case 0x8000 | 59: /* Radio voices: Off, Both, Piper, Kokoro. */
+			if (!g_radio_voices) {
+				g_radio_voices = true;
+				g_radio_voice_set = RADIO_VOICES_BOTH;
+			} else if (g_radio_voice_set + 1 < RADIO_VOICES_NUM_SETS) {
+				g_radio_voice_set++;
+			} else {
+				g_radio_voices = false;
+				g_radio_voice_set = RADIO_VOICES_BOTH;
+			}
+			AudioA5_ReloadRadioVoices();
+			break;
 		case 0x8000 | 76: g_show_fps = !g_show_fps; break;
 
 		case 0x8000 | 77:

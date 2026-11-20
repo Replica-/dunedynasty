@@ -172,6 +172,7 @@ static const GameOption s_game_option[] = {
 	{ "audio",  "midi_format",     	CONFIG_MIDI_FORMAT,  	.d._midi_format = &g_midi_format },
 	{ "audio",  "disable_attack_music",     CONFIG_BOOL,    .d._bool = &g_disable_attack_music },
 	{ "audio",  "radio_voices",     CONFIG_BOOL,    .d._bool = &g_radio_voices },
+	{ "audio",  "radio_voice_set",  CONFIG_INT,     .d._int = &g_radio_voice_set },
 
 	{ "music",  "dune2_adlib",      	CONFIG_BOOL,    .d._bool = &g_table_music_set[MUSICSET_DUNE2_ADLIB].enable },
 	{ "music",  "dune2_midi",       	CONFIG_BOOL,    .d._bool = &g_table_music_set[MUSICSET_DUNE2_MIDI].enable },

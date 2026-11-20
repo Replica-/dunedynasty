@@ -36,6 +36,7 @@ bool g_enable_voices = true;
 bool g_enable_subtitles = false;
 bool g_disable_attack_music = false;
 bool g_radio_voices = true;
+int g_radio_voice_set = RADIO_VOICES_BOTH;
 
 float music_volume = 0.85f;
 float sound_volume = 0.65f;

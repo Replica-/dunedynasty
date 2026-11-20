@@ -32,6 +32,15 @@ extern float cutscene_sound_volume;
 extern bool g_disable_attack_music;
 extern bool g_radio_voices; /* [audio] radio_voices: spoken lines when selecting and ordering units. */
 
+enum RadioVoiceSet {
+	RADIO_VOICES_BOTH,      /* Both sets: each unit gets a voice from either. */
+	RADIO_VOICES_PIPER,     /* <data dir>/radio */
+	RADIO_VOICES_KOKORO,    /* <data dir>/radio_kokoro */
+	RADIO_VOICES_NUM_SETS
+};
+
+extern int g_radio_voice_set; /* [audio] radio_voice_set: 0 both, 1 Piper, 2 Kokoro. */
+
 extern bool g_opl_mame;
 extern char sound_font_path[1024];
 extern int g_midi_device_id;

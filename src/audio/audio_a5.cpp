@@ -948,8 +948,9 @@ AudioA5_PollNarrator(void)
 /*--------------------------------------------------------------*/
 
 /* Radio voices: extra spoken lines for selecting and ordering units, loaded
- * from <data dir>/radio/<voice name>/{sel,ack,bsy}_*.wav.  Each voice is a
- * character, and each unit keeps the same one.
+ * from <data dir>/radio/ (the Piper set), <data dir>/radio_kokoro/ or both,
+ * as g_radio_voice_set says, then <voice name>/{sel,ack,bsy}_*.wav.  Each voice
+ * is a character, and each unit keeps the same one.
  */
 
 #define RADIO_MAX_VOICES 16
@@ -1005,11 +1006,11 @@ AudioA5_LoadRadioVoice(const char *dir)
 	}
 }
 
-void
-AudioA5_LoadRadioVoices(const char *dataDir)
+static void
+AudioA5_LoadRadioVoiceSet(const char *dataDir, const char *folder)
 {
 	char root[1024];
-	snprintf(root, sizeof(root), "%sradio", dataDir);
+	snprintf(root, sizeof(root), "%s%s", dataDir, folder);
 
 	ALLEGRO_FS_ENTRY *d = al_create_fs_entry(root);
 	if (d == NULL || !al_open_directory(d)) {
@@ -1028,7 +1029,16 @@ AudioA5_LoadRadioVoices(const char *dataDir)
 	al_close_directory(d);
 	al_destroy_fs_entry(d);
 
-	fprintf(stdout, "Radio voices: %d loaded from %s\n", s_radio_voices, root);
+	fprintf(stdout, "Radio voices: %d loaded after %s\n", s_radio_voices, root);
+}
+
+void
+AudioA5_LoadRadioVoices(const char *dataDir)
+{
+	if (g_radio_voice_set != RADIO_VOICES_KOKORO)
+		AudioA5_LoadRadioVoiceSet(dataDir, "radio");
+	if (g_radio_voice_set != RADIO_VOICES_PIPER)
+		AudioA5_LoadRadioVoiceSet(dataDir, "radio_kokoro");
 }
 
 int
@@ -1065,6 +1075,19 @@ AudioA5_PlayRadio(int voiceSeed, enum RadioKind kind, float volume)
 	al_set_sample_instance_pan(si, ALLEGRO_AUDIO_PAN_NONE);
 	al_play_sample_instance(si);
 	return true;
+}
+
+/* After g_radio_voice_set has changed. */
+void
+AudioA5_ReloadRadioVoices(void)
+{
+	if (al_mixer == NULL)
+		return;
+
+	al_stop_sample_instance(s_instance[1]);
+	al_set_sample(s_instance[1], NULL);
+	AudioA5_UnloadRadioVoices();
+	AudioA5_LoadRadioVoices(g_dune_data_dir);
 }
 
 static void
