@@ -1,5 +1,28 @@
 # My Changes off the fork
 
+## Screenshots
+
+__Day and night__: the clock runs through dawn, day, dusk and night, with shadows by day and headlights and fires lighting the dark.
+
+![Day and night cycle: dawn, day, dusk and night](/docs/screenshot-daynight-cycle.png)
+
+__Fire and smoke__: burning wrecks and smoke plumes that rise and drift, by day and by night.
+
+![Fire and smoke by day](/docs/screenshot-fire.png)
+![Fire and smoke by night](/docs/screenshot-fire-night.png)
+
+__Sandstorm__: a storm sweeps over the map, and the smoke from fires is blown along with it and torn apart very quickly.
+
+![Sandstorm](/docs/screenshot-sandstorm.png)
+![Smoke in a sandstorm](/docs/screenshot-sandstorm-smoke.png)
+
+__Unit effects__: destroyed units explode, burn and disintegrate within seconds, and damaged units trail smoke.
+
+![Destroyed units exploding](/docs/screenshot-unit-explosions.png)
+![Damaged units smoking and wrecks burning away](/docs/screenshot-unit-effects.png)
+
+## About this fork
+
 This is a personal fork of [gameflorist/dunedynasty](https://github.com/gameflorist/dunedynasty). The intention is to tune the Brutal AI to be less spammy with units / harvesters and to discourage building infinite refineries. Everything else in this README describes the upstream project.
 
 ## Credits
@@ -52,11 +75,6 @@ __Mentat screens__
 
 - On a widescreen window the mentat screens (the in-game Mentat and the mission briefings) are no longer a 4:3 picture in the middle of black bars: the mentat sits at the left, and the picture is carried on to the right. For the Atreides, Harkonnen, Ordos and Bene Gesserit mentats, a 107 pixel strip in `gfx/widescreen/` (made by outpainting the original picture) completes the TV frame and the wall, which fills a 16:9 window; the original picture itself is drawn untouched. Other mentat pictures, and wider windows beyond the strip, get a TV frame completed from the picture itself (the layers of its top and bottom bars are turned into the right bar, with mitred corners) and the wall pattern. Mentat pictures of custom campaigns that are not laid out like the originals only get the wall. `--test-mentat` takes a screenshot of the in-game Mentat
 
-![Mentat screen on a widescreen window, Atreides](/docs/fork-mentat-widescreen.png)
-![Mentat screen on a widescreen window, Harkonnen](/docs/fork-mentat-widescreen-harkonnen.png)
-![Mentat screen on a widescreen window, Ordos](/docs/fork-mentat-widescreen-ordos.png)
-![Mentat screen on a widescreen window, Bene Gesserit](/docs/fork-mentat-widescreen-bene-gesserit.png)
-
 __Controls__
 
 - WASD pans the camera (hold Shift to pan faster), at the configured scroll speed
@@ -68,31 +86,6 @@ __Developer tooling__
 - [.vscode/launch.json](.vscode/launch.json) with five configurations: `UCRT64 Build`, `Debug`, `Build + Debug`, `Debug: Mission 5 Atreides` and `Build + Debug: Mission 5 Atreides`
 - [.vscode/tasks.json](.vscode/tasks.json) with the `UCRT64 Build` task used as the `preLaunchTask` of the `Build + Debug` configurations
 - Command-line options to skip the menus and start straight into a Dune II mission (see below)
-
-### Screenshots of this fork
-
-__Death Hand toxic cloud__, coloured by the house that fired the missile (Harkonnen, Atreides and Ordos):
-
-![Death Hand cloud, Harkonnen](/docs/fork-deathhand-harkonnen.png)
-![Death Hand cloud, Atreides](/docs/fork-deathhand-atreides.png)
-![Death Hand cloud, Ordos](/docs/fork-deathhand-ordos.png)
-
-__Custom house colour__: the last (fifth) page of the in-game Game Controls menu has the House Color option and the colour picker, with Red/Green/Blue sliders, a preview swatch and eight preset colour boxes (the current one is outlined in white):
-
-![Game Controls menu, colour picker page](/docs/fork-colour-picker-menu.png)
-
-The same colour can be given on the command line: `--colour 00E5E5` (aqua) and `--colour F4F4F4` (white) here. The player's house is recoloured with all the shading kept (sidebar frame, units and minimap):
-
-![Custom house colour, aqua](/docs/fork-custom-house-colour-aqua.png)
-![Custom house colour, white](/docs/fork-custom-house-colour-white.png)
-
-__Unit panel__: the new "Unit Stats" section, and the worm threat and harvester counters in the top bar:
-
-![Unit stats panel](/docs/fork-unit-stats.png)
-
-__Enemy unit panel__: the "Target" button shows what the selected enemy unit is aiming at, here a red line to a target marker on the construction yard:
-
-![Enemy unit target line](/docs/fork-enemy-target.png)
 
 ### Starting directly into a mission
 
@@ -195,10 +188,6 @@ _Dune Dynasty_ features these modern enhancements for _Dune II_:
 ### Development History
 
 _Dune Dynasty_ was initially developed by __David Wang__, with the source code hosted on [SourceForge](https://sourceforge.net/projects/dunedynasty/). Its last official version was v1.5.7 from 2013. After that David added lots of new features (mainly multiplayer) up until 2015, but never released a new version. Later some github-repos emerged with additional fixes and improvements (by [1oom-fork](https://github.com/1oom-fork) and [neg3ntropy](https://github.com/neg3ntropy/dunedynasty)), but again no new release. This fork is intended to merge these improvements, fix further bugs, add minor features, and provide new releases (v1.6.0+) with binary download-packages for Windows, macOS and Linux.
-
-## Screenshots
-
-![Screenshots](/docs/screenshots.jpg)
 
 ## Alternatives
 
