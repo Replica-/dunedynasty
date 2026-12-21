@@ -498,14 +498,43 @@ Storm_Render(float k, float seconds)
 	const int ox = g_widgetProperties[WINDOWID_VIEWPORT].xBase;
 	const int oy = g_widgetProperties[WINDOWID_VIEWPORT].yBase;
 
-	/* Haze, in bands of four pixels, each drifting in and out of strength so
-	 * that the dust looks streaky rather than a flat wash.
+	/* Haze that thickens and thins in slow bands across the viewport.  Strength
+	 * and colour drift per control line, and each pixel row blends smoothly
+	 * between the two nearest lines, so there are no hard stripes.
 	 */
-	for (int band = 0; band * 4 < h; band++) {
-		const float wave = 0.5f + 0.5f * sinf(seconds * (0.6f + Storm_Rand(band, 1)) + band * 0.9f);
-		const float a = k * (0.30f + 0.24f * wave * Storm_Rand(band, 2));
+	{
+		static const unsigned char thin[] = { 168, 126, 72 };     /* Thinner, duller dust. */
+		static const unsigned char thick[] = { 220, 178, 112 };   /* Thicker, brighter dust. */
+		const int spacing = 14;
 
-		Storm_Rect(ox, oy, w, h, 0, band * 4, w, 4, haze, a);
+		for (int y = 0; y < h; y++) {
+			const int i = y / spacing;
+			float t = (float)(y - i * spacing) / spacing;
+			float a[2], shade[2];
+
+			t = t * t * (3.0f - 2.0f * t);
+
+			for (int j = 0; j < 2; j++) {
+				const int line = i + j;
+				const float wave = 0.5f + 0.5f * sinf(seconds * (0.5f + 0.6f * Storm_Rand(line, 1)) + line * 0.9f);
+
+				a[j] = 0.32f + 0.15f * wave * Storm_Rand(line, 2);
+				shade[j] = 0.5f + 0.5f * sinf(seconds * (0.3f + 0.4f * Storm_Rand(line, 3)) + line * 1.7f);
+			}
+
+			const float s = shade[0] + (shade[1] - shade[0]) * t;
+			unsigned char c[3];
+
+			for (int n = 0; n < 3; n++) {
+				const float from = (s < 0.5f) ? thin[n] : haze[n];
+				const float to = (s < 0.5f) ? haze[n] : thick[n];
+				const float f = (s < 0.5f) ? s * 2.0f : (s - 0.5f) * 2.0f;
+
+				c[n] = (unsigned char)(from + (to - from) * f);
+			}
+
+			Storm_Rect(ox, oy, w, h, 0, y, w, 1, c, k * (a[0] + (a[1] - a[0]) * t));
+		}
 	}
 
 	/* A little darkening towards the edges, like a thick cloud closing in. */
