@@ -73,3 +73,4 @@ dune2data/ATRE.PAK
 
 # Working images for the widescreen backgrounds (dumps, outpaint attempts)
 widescreen_backgrounds/
+installer/output/

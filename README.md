@@ -223,6 +223,10 @@ The most current Windows, macOS and Linux binaries and source code can be downlo
 
 [![Latest Release](https://img.shields.io/github/v/release/gameflorist/dunedynasty?display_name=tag&label=Latest%20Release&style=for-the-badge)](https://github.com/gameflorist/dunedynasty/releases)
 
+### This fork: Windows installer
+
+Download `DuneDynasty-Replica-<version>-setup.exe` from the [Releases](https://github.com/Replica-/dunedynasty/releases) page of this fork and run it. It asks for the folder of your own copy of _Dune II_ (the European release, version 1.07, English), checks the data files are there and copies them into the game's `data` folder; no _Dune II_ data is shipped. A portable `windows-x64.zip` without the data is there too. `/DUNEDIR="C:\path"` with `/SILENT` skips the question. To build it yourself: `python installer/make-art.py`, then `ISCC.exe /DDistDir=<built dist folder> installer\dunedynasty.iss` (Inno Setup 6).
+
 ## Installation
 
 You will need the `\*.PAK` data files from the EU v1.07 release of _Dune II_. See the file [data/FILELIST.TXT](/static/general/data/FILELIST.TXT) for a complete list of needed files.
