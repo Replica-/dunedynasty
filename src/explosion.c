@@ -938,8 +938,8 @@ Fx_Wind(float *wx, float *wy, float *storm)
 
 	Sandstorm_GetWind(&sx, &sy);
 	*storm = k;
-	*wx = 0.09f * (1.0f - k) + sx * 0.65f * k;
-	*wy = sy * 0.65f * k;
+	*wx = 0.09f * (1.0f - k) + sx * 1.3f * k;
+	*wy = sy * 1.3f * k;
 }
 
 /* A fire with a trail of smoke.  The smoke rises and is bent over by the wind,
@@ -958,21 +958,25 @@ Fx_DrawFireEx(int bx, int by, int64_t ticks, float smokeEnv, float flameEnv, uin
 
 	/* Smoke: each puff is born at the fire and lives out its life on the trail. */
 	const int smokeNum = big ? 48 : 55;
-	const float life = (big ? 150.0f : 190.0f) * (1.0f - 0.35f * storm);
-	const float rise = (big ? 0.20f : 0.24f) * (1.0f - 0.8f * storm);
+	/* In a storm the smoke still climbs at first, is caught by the wind and torn apart very fast. */
+	const float life = (big ? 150.0f : 190.0f) * (1.0f - 0.8f * storm);
+	const float rise = (big ? 0.20f : 0.24f) * (1.0f - 0.3f * storm);
+	const float fadePow = 1.1f + 1.4f * storm;
 
 	for (int i = 0; i < smokeNum; i++) {
 		const float phase = fmodf(now / life + (float)i / smokeNum + Fx_Rand(seed, i, 1) * 0.05f, 1.0f);
 		const float a = phase * life;
 		const float curl = sinf(phase * 6.0f + i * 1.9f) * (1.0f + phase * 5.0f) * (1.0f - 0.7f * storm);
-		const float drift = a * (0.6f + 0.4f * phase);  /* Higher up, the wind takes it more. */
+		/* Higher up, the wind takes it more: straight up at the fire, then bent over downwind. */
+		const float bend = phase * phase;
+		const float drift = a * ((0.6f + 0.4f * phase) * (1.0f - storm) + (0.3f + 0.7f * bend) * storm);
 
 		Fx_Pixel(bx, by,
 				wx * drift + curl,
 				2.0f - rise * a + wy * drift + curl * 0.3f,
 				3 + (int)(phase * (big ? 9.0f : 11.0f)),
 				Fx_SmokeColour(0.05f + 0.85f * phase * phase),
-				(big ? 0.85f : 0.92f) * smokeEnv * powf(1.0f - phase, 1.1f) * Fx_Clamp01(phase * 9.0f));
+				(big ? 0.85f : 0.92f) * smokeEnv * powf(1.0f - phase, fadePow) * Fx_Clamp01(phase * 9.0f));
 	}
 
 	Prim_SetAdditive(true);

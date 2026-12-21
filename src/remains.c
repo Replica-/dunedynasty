@@ -30,13 +30,12 @@
 #include "video/video_a5.h"
 
 #define MAX_REMAINS 64
-#define STAY_TICKS (g_debugTestRemains ? 4 * 60 : 120 * 60)       /* Whole, for two minutes of game time... */
-#define DISSOLVE_TICKS (g_debugTestRemains ? 8 * 60 : 40 * 60)   /* ... then gone, a pixel at a time, over this. */
+#define STAY_TICKS 45         /* Whole for under a second... */
+#define DISSOLVE_TICKS 120    /* ... then gone, a pixel at a time, over two seconds. */
 #define MAX_PIXELS (32 * 32)
-#define BURN_TICKS (g_debugTestRemains ? 3 * 60 : 40 * 60)   /* A wreck burns this long when it is hit... */
-#define FLAMES_CATCH_TICKS 90       /* The flames take this long to catch, */
-#define FLAMES_DIE_TICKS (4 * 60)   /* and this long to die down once it has gone; */
-#define SMOKE_TICKS (g_debugTestRemains ? 5 * 60 : 12 * 60)  /* the smoke this long. */
+#define BURN_TICKS (STAY_TICKS + DISSOLVE_TICKS)  /* A wreck burns until it has gone... */
+#define FLAMES_DIE_TICKS 60                       /* the flames die down over this, */
+#define SMOKE_TICKS (4 * 60)                      /* and the smoke lingers this long. */
 
 typedef struct Remains {
 	bool used;
@@ -256,19 +255,10 @@ Remains_Draw(void)
 		 * goes, and die down when it has gone; the smoke lingers a while after.
 		 */
 		if (r->burns) {
-			/* It burns as soon as it is hit, and goes out after a while... */
+			/* It burns as soon as it is hit and goes out once it has gone. */
 			const float t0 = (float)age;
 			float flames = fminf(fminf(t0 / 20.0f, 1.0f), fmaxf(1.0f - (t0 - BURN_TICKS) / FLAMES_DIE_TICKS, 0.0f));
 			float smoke = fminf(fminf(t0 / 20.0f, 1.0f), 1.0f - (t0 - BURN_TICKS) / SMOKE_TICKS);
-
-			/* ... and burns again as it crumbles away at the end. */
-			if (age > STAY_TICKS) {
-				const float t = (float)(age - STAY_TICKS);
-				const float catchUp = t / FLAMES_CATCH_TICKS;
-
-				flames = fmaxf(flames, fminf(fminf(catchUp, 1.0f), fmaxf(1.0f - (t - DISSOLVE_TICKS) / FLAMES_DIE_TICKS, 0.0f)));
-				smoke = fmaxf(smoke, fminf(catchUp, 1.0f - (t - DISSOLVE_TICKS) / SMOKE_TICKS));
-			}
 
 			if (flames > 0.0f || smoke > 0.0f)
 				Explosion_DrawFire(x, y, fminf(smoke, 1.0f), flames, r->seed);
@@ -340,8 +330,8 @@ Remains_DebugShots(void)
 	if (start < 0)
 		start = g_timerGame;
 
-	/* Whole (once the fires are out), then half worn away. */
-	if ((shots == 0 && g_timerGame - start > 60 * 5) || (shots == 1 && g_timerGame - start > 60 * 10)) {
+	/* Just hit, then half disintegrated. */
+	if ((shots == 0 && g_timerGame - start > 20) || (shots == 1 && g_timerGame - start > STAY_TICKS + DISSOLVE_TICKS / 2)) {
 		shots++;
 		VideoA5_CaptureScreenshot();
 	}

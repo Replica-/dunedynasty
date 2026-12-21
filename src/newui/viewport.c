@@ -1,6 +1,7 @@
 /* viewport.c */
 
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include "enum_string.h"
 #include "../os/math.h"
@@ -12,6 +13,8 @@
 #include "../common_a5.h"
 #include "../config.h"
 #include "../enhancement.h"
+#include "../explosion.h"
+#include "../gui/widget.h"
 #include "../airwing.h"
 #include "../fog.h"
 #include "../gfx.h"
@@ -1755,7 +1758,18 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 		Viewport_DrawUnitTurret(u, ui, x, y);
 	}
 
-	if (u->o.flags.s.isSmoking) {
+	if (u->o.flags.s.isSmoking && !render_for_blur_effect && VideoA5_HardwareEffectsActive()) {
+		/* Replica: a damaged vehicle trails the same drifting smoke as a burning wreck,
+		 * not the game's little sprite.  spriteOffset counts the smoke's age, 1 to 32. */
+		const float age = (float)(u->spriteOffset & 0x3F);
+		const float env = fminf(age / 4.0f, 1.0f) * fminf((33.0f - age) / 12.0f, 1.0f);
+
+		if (env > 0.0f) {
+			Explosion_DrawFire(x + g_widgetProperties[WINDOWID_VIEWPORT].xBase,
+					y + g_widgetProperties[WINDOWID_VIEWPORT].yBase - 4,
+					env, 0.0f, u->o.index);
+		}
+	} else if (u->o.flags.s.isSmoking) {
 		enum ShapeID shapeID = 180 + (u->spriteOffset & 3);
 		if (shapeID == 183) shapeID = 181;
 
