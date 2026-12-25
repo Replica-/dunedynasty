@@ -77,6 +77,21 @@ A5_SetMenuAlignLeft(bool left)
 	A5_InitTransform(false);
 }
 
+static bool s_menuCompact;
+
+/* Draw the menu screen at about half its size, in the middle of the window,
+ * for the in-game options.  In whole steps, so that the text stays sharp.
+ */
+void
+A5_SetMenuCompact(bool compact)
+{
+	if (compact == s_menuCompact)
+		return;
+
+	s_menuCompact = compact;
+	A5_InitTransform(false);
+}
+
 void
 A5_InitTransform(bool screen_size_changed)
 {
@@ -116,10 +131,18 @@ A5_InitTransform(bool screen_size_changed)
 	/* Menu. */
 	{
 		ScreenDiv *div = &g_screenDiv[SCREENDIV_MENU];
+		float menu_scale = scale;
+
+		if (s_menuCompact) {
+			menu_scale = min(scale, max(2.0f, floorf(scale / 2 + 0.5f)));
+			offx = (TRUE_DISPLAY_WIDTH - menu_scale * SCREEN_WIDTH) / 2;
+			offy = (TRUE_DISPLAY_HEIGHT - menu_scale * pixel_aspect_ratio * SCREEN_HEIGHT) / 2;
+		}
+
 		div->x = offx;
 		div->y = offy;
-		div->scalex = scale;
-		div->scaley = scale * pixel_aspect_ratio;
+		div->scalex = menu_scale;
+		div->scaley = menu_scale * pixel_aspect_ratio;
 
 		ALLEGRO_BITMAP *sub = al_create_sub_bitmap(target, 0, 0, TRUE_DISPLAY_WIDTH, TRUE_DISPLAY_HEIGHT);
 		al_set_target_bitmap(sub);

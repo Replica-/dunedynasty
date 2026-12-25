@@ -54,6 +54,10 @@ $tests = @(
 	   d = "the same at night, in a sandstorm, with headlights and fog of war" },
 	@{ n = "sandstorm";        t = 60;  k = "shot"; a = $mission + "--test-sandstorm";
 	   d = "a sandstorm at full strength over the viewport" },
+	@{ n = "hd-models";        t = 60;  k = "shot"; a = $mission + "--test-hd-models";
+	   d = "smooth 3D unit models: all of them standing, driving, wrecked, and the option switched while playing" },
+	@{ n = "voxel-models";     t = 60;  k = "shot"; a = $mission + @("--voxel-models", "--test-hd-models");
+	   d = "the same with the voxel models" },
 	@{ n = "deathhand";        t = 120; k = "";     a = $mission + "--test-deathhand";
 	   d = "Death Hand missile: scatter and damage near the target" },
 	@{ n = "deathhand-cy";     t = 120; k = "";     a = $mission + "--test-deathhand-cy";

@@ -43,6 +43,7 @@ extern int _al_mangled_main(int argc, char **argv);
 #include "file.h"
 #include "gameloop.h"
 #include "gfx.h"
+#include "hdmodels.h"
 #include "gui/font.h"
 #include "gui/gui.h"
 #include "gui/mentat.h"
@@ -600,8 +601,10 @@ void GameLoop_Main(bool new_game)
 #endif
 
 	Video_SetCursor(SHAPE_CURSOR_NORMAL);
-	if (g_gameOverlay == GAMEOVERLAY_NONE)
-		Mouse_TransformToDiv(SCREENDIV_MENU, &g_mouseX, &g_mouseY);
+	if (g_gameOverlay != GAMEOVERLAY_NONE)
+		Mouse_TransformFromDiv(SCREENDIV_MENU, &g_mouseX, &g_mouseY);
+	A5_SetMenuCompact(false);
+	Mouse_TransformToDiv(SCREENDIV_MENU, &g_mouseX, &g_mouseY);
 }
 
 static bool Unknown_25C4_000E(void)
@@ -692,6 +695,18 @@ int main(int argc, char **argv)
 
 		if (strcmp(argv[i], "--test-remains") == 0)
 			g_debugTestRemains = true;
+
+		if (strcmp(argv[i], "--hd-models") == 0)
+			g_hd_models_cli = HD_MODELS_SMOOTH;
+
+		if (strcmp(argv[i], "--voxel-models") == 0)
+			g_hd_models_cli = HD_MODELS_VOXEL;
+
+		if (strcmp(argv[i], "--test-hd-models") == 0) {
+			if (g_hd_models_cli == HD_MODELS_OFF)
+				g_hd_models_cli = HD_MODELS_SMOOTH;
+			g_debugTestHDModels = true;
+		}
 
 		if (strcmp(argv[i], "--test-fire") == 0)
 			g_debugTestFire = true;

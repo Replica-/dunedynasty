@@ -50,13 +50,14 @@ WidgetProperties g_widgetProperties[WINDOWID_MAX] = {
 	{12*8, 140, 16*8,  42, 236, 233,  0}, /* 13: main menu frame */
 	{ 2*8,  89, 36*8,  60,   0,   0,  0}, /* 14: save game frame */
 	{ 4*8, 110, 32*8,  12, 232, 235,  0}, /* 15: save game edit box */
-	{ 5*8,  48, 30*8, 134,   0,   0,  0}, /* 16: options menu */
+	{ 7*8,  36, 26*8, 126,   0,   0,  0}, /* 16: options menu */
 	{ 3*8,  36, 36*8, 148,   0,   0,  0}, /* 17: save/load game */
 	{ 1*8,  72, 38*8,  52,   0,   0,  0}, /* 18: yes/no dialog */
 	{ 0*8,   0,  0*8,   0,   0,   0,  0}, /* 19: hall of fame */
 	{ 2*8,  24, 36*8, 152,  12,  12,  0}, /* 20 */
 	{ 1*8,   6, 12*8,   3,   0,  15,  6}, /* 21: main menu item */
-	{ 0*8,   0, 1024,1024,   0,   0,  0}  /* 22: texture rendering pseudo-widget */
+	{ 0*8,   0, 1024,1024,   0,   0,  0}, /* 22: texture rendering pseudo-widget */
+	{ 1*8,  36, 38*8, 126,   0,   0,  0}  /* 23: game controls */
 };
 
 uint16 g_curWidgetIndex;          /*!< Index of the currently selected widget in #g_widgetProperties. */

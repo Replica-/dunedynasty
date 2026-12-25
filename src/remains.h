@@ -1,4 +1,4 @@
-/** @file src/remains.h What is left of the dead: hulls and bodies that wear away into the sand. */
+/** @file src/remains.h What is left of the dead: hulls that crumble into the sand, and bodies. */
 
 #ifndef REMAINS_H
 #define REMAINS_H

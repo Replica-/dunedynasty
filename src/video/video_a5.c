@@ -50,6 +50,7 @@
 #include "../gfx.h"
 #include "../gui/font.h"
 #include "../gui/gui.h"
+#include "../hdmodels.h"
 #include "../input/input_a5.h"
 #include "../input/mouse.h"
 #include "../map.h"
@@ -665,6 +666,8 @@ VideoA5_UninitCPSStore(void)
 void
 VideoA5_Uninit(void)
 {
+	HDModels_Uninit();
+
 	for (enum HouseType houseID = HOUSE_HARKONNEN; houseID < HOUSE_NEUTRAL; houseID++) {
 		for (enum ShapeID shapeID = 0; shapeID < SHAPEID_MAX; shapeID++) {
 			if (s_shape[shapeID][houseID] != NULL) {
@@ -3921,6 +3924,17 @@ VideoA5_RedrawHouseSprites(enum HouseType houseID, unsigned char *buf)
 	VideoA5_RedrawHouseSidebar(houseID, colourHouse);
 }
 
+void
+VideoA5_GetHouseRamp(enum HouseType houseID, unsigned char ramp[7][3])
+{
+	/* As VideoA5_RedrawHouseSprites. */
+	const uint8 colourHouse = (houseID == g_playerHouseID && g_gameConfig.houseColorPalette < HOUSE_NEUTRAL)
+		? g_gameConfig.houseColorPalette
+		: houseID;
+
+	memcpy(ramp, &paletteRGB[3 * (0x90 + 16 * colourHouse)], 7 * 3);
+}
+
 /* Redraw the sprites that depend on the player's house colour, after
  * the house colour option or the player's house has changed.
  */
@@ -3930,6 +3944,7 @@ VideoA5_RebuildPlayerHouse(void)
 	static enum HouseType s_prevPlayerHouseID = HOUSE_INVALID;
 
 	Video_RefreshHouseColours();
+	HDModels_RefreshHouses();
 
 	if (shape_texture == NULL || icon_texture == NULL)
 		return;

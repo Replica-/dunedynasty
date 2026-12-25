@@ -29,6 +29,7 @@
 #include "../gfx.h"
 #include "../gui/font.h"
 #include "../gui/gui.h"
+#include "../hdmodels.h"
 #include "../gui/mentat.h"
 #include "../gui/widget.h"
 #include "../input/input.h"
@@ -565,6 +566,7 @@ MenuBar_ClickOptions(Widget *w)
 	Video_SetCursor(SHAPE_CURSOR_NORMAL);
 	Timer_SetTimer(TIMER_GAME, false);
 	Video_UngrabCursor();
+	A5_SetMenuCompact(true);
 	GUI_Window_Create(&g_optionsWindowDesc);
 
 	if (g_host_type != HOSTTYPE_NONE) {
@@ -584,84 +586,121 @@ MenuBar_ClickOptions(Widget *w)
 	return true;
 }
 
+/* The Game Controls window: a column of group buttons at the left, and the
+ * options of the selected group at the right, one per row.
+ */
+enum {
+	CONTROLS_NUM_PAGES = 6,
+	CONTROLS_TAB_FIRST = 90,    /* Widget index of the first group button. */
+	CONTROLS_TAB_X = 8,
+	CONTROLS_TAB_W = 66,
+	CONTROLS_LABEL_X = 84,
+	CONTROLS_BUTTON_X = 194,
+	CONTROLS_W = 100,           /* A wide button, or a slider. */
+	CONTROLS_SMALL_W = 46,      /* An on/off button. */
+	CONTROLS_Y = 20,
+	CONTROLS_ROW_H = 14,
+	CONTROLS_BUTTON_H = 13,
+	CONTROLS_PREVIOUS = 26,
+};
+
+static const char *s_controls_page_name[CONTROLS_NUM_PAGES] = {
+	"Sound", "Game", "Controls", "Screen", "Graphics", "Colour"
+};
+
+/* Widget indices of the label, button and slider (0 if there is none). */
+static const struct GameControl {
+	uint8 page, row;
+	uint16 label;
+	uint16 button, w;
+	uint16 slider;
+	uint16 stringID;            /* The label, if str is NULL. */
+	const char *str;
+} s_controls[] = {
+	{ 0, 0, 20, 30, CONTROLS_SMALL_W, 100, STR_MUSIC_IS,   NULL },
+	{ 0, 1, 21, 31, CONTROLS_SMALL_W, 101, STR_SOUNDS_ARE, NULL },
+	{ 0, 2, 49, 59, CONTROLS_SMALL_W,   0, STR_NULL, "Radio voices" },
+	{ 0, 3, 24, 34, CONTROLS_SMALL_W,   0, STR_NULL, "Subtitles are" },
+
+	{ 1, 0, 22, 32, CONTROLS_W,         0, STR_GAME_SPEED, NULL },
+	{ 1, 1, 23, 33, CONTROLS_SMALL_W,   0, STR_HINTS_ARE,  NULL },
+	{ 1, 2, 60, 70, CONTROLS_SMALL_W,   0, STR_NULL, "Health bars" },
+	{ 1, 3, 64, 74, CONTROLS_SMALL_W,   0, STR_NULL, "Unit target lines" },
+
+	{ 2, 0, 40, 50, CONTROLS_W,         0, STR_NULL, "Control style" },
+	{ 2, 1, 41, 51, CONTROLS_W,         0, STR_NULL, "Mouse wheel" },
+	{ 2, 2, 42, 52, CONTROLS_W,         0, STR_NULL, "Scrolling edge" },
+	{ 2, 3, 43, 53, CONTROLS_SMALL_W, 113, STR_AUTO_SCROLL_IS, NULL },
+	{ 2, 4, 44,  0, 0,                114, STR_NULL, "Pan sensitivity" },
+
+	{ 3, 0, 45,  0, 0,                115, STR_NULL, "Menubar scale" },
+	{ 3, 1, 46,  0, 0,                116, STR_NULL, "Sidebar scale" },
+	{ 3, 2, 47,  0, 0,                117, STR_NULL, "Viewport scale" },
+	{ 3, 3, 66, 76, CONTROLS_SMALL_W,   0, STR_NULL, "FPS counter" },
+	{ 3, 4, 67, 77, CONTROLS_SMALL_W,   0, STR_NULL, "Message log" },
+
+	{ 4, 0, 68, 78, CONTROLS_W,         0, STR_NULL, "3D unit models" },
+	{ 4, 1, 61, 71, CONTROLS_SMALL_W,   0, STR_NULL, "Hi-res overlays" },
+	{ 4, 2, 62, 72, CONTROLS_SMALL_W,   0, STR_NULL, "Smooth units" },
+	{ 4, 3, 63, 73, CONTROLS_SMALL_W,   0, STR_NULL, "Squad corpses" },
+	{ 4, 4, 48, 58, CONTROLS_SMALL_W,   0, STR_NULL, "Hardware effects" }, /* Only with OpenGL. */
+
+	{ 5, 0, 25, 35, CONTROLS_W,         0, STR_NULL, "House colour" },
+	{ 5, 1, 27,  0, 0,                130, STR_NULL, "Red" },
+	{ 5, 2, 28,  0, 0,                131, STR_NULL, "Green" },
+	{ 5, 3, 29,  0, 0,                132, STR_NULL, "Blue" },
+	{ 5, 4, 19,  0, 0,                133, STR_NULL, "Preview" },
+};
+
+static int s_controls_page; /* Kept, to come back to the same group. */
+
 static void
 MenuBar_DrawGameControlLabel(Widget *w)
 {
 	const WidgetProperties *wi = &g_widgetProperties[w->parentID];
 
-	if (g_gameConfig.language == LANGUAGE_FRENCH) {
-		GUI_DrawText_Wrapper(w->data, wi->xBase + 40 - 24, w->offsetY + wi->yBase + 3, 232, 0, 0x22);
-	} else {
-		GUI_DrawText_Wrapper(w->data, w->offsetX + wi->xBase - 10, w->offsetY + wi->yBase + 3, 232, 0, 0x222);
+	GUI_DrawText_Wrapper(w->data, w->offsetX + wi->xBase, w->offsetY + wi->yBase + 2, 232, 0, 0x22);
+}
+
+static void
+MenuBar_DrawGameControlTab(Widget *w)
+{
+	const WidgetProperties *wi = &g_widgetProperties[w->parentID];
+	const int x = wi->xBase + w->offsetX;
+	const int y = wi->yBase + w->offsetY;
+	const bool current = (w->index == CONTROLS_TAB_FIRST + s_controls_page);
+
+	Prim_DrawBorder(x, y, w->width, w->height, 1, false, true, current ? 0 : 3);
+	GUI_DrawText_Wrapper(w->data, x + w->width / 2, y + 2, current ? 238 : (w->state.hover2 ? 231 : 232), 0, 0x122);
+}
+
+static void
+MenuBar_ShowGameControlsPage(int page)
+{
+	s_controls_page = page;
+
+	for (unsigned int i = 0; i < lengthof(s_controls); i++) {
+		const uint16 index[3] = { s_controls[i].label, s_controls[i].button, s_controls[i].slider };
+
+		for (int j = 0; j < 3; j++) {
+			Widget *w = (index[j] == 0) ? NULL : GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, index[j]);
+
+			if (w == NULL)
+				continue;
+
+			if (s_controls[i].page == page) {
+				GUI_Widget_MakeVisible(w);
+			} else {
+				GUI_Widget_MakeInvisible(w);
+			}
+		}
 	}
 }
 
 static bool
-MenuBar_ClickRadioButton(Widget *radio)
+MenuBar_ClickGameControlTab(Widget *w)
 {
-	const int visible_widgets[6][7 + 5*3 + 4]= {
-		{ 26, 90, 91, 92, 93, 94, 95,
-		  20, 30, 100, 21, 31, 101, 22, 32, 102, 23, 33, 103, 24, 34, 104,
-		  -1
-		},
-		{ 26, 90, 91, 92, 93, 94, 95,
-		  40, 50, 110, 41, 51, 111, 42, 52, 112, 43, 53, 113, 44, 54, 114,
-		  -1
-		},
-		{ 26, 90, 91, 92, 93, 94, 95,
-		  60, 70, 120, 61, 71, 121, 62, 72, 122, 63, 73, 123, 64, 74, 124,
-		  -1
-		},
-		{ 26, 90, 91, 92, 93, 94, 95,
-		  45, 55, 115, 46, 56, 116, 47, 57, 117, 48, 58, 49, 59,
-		  -1
-		},
-		{ 26, 90, 91, 92, 93, 94, 95,
-		  25, 35, 27, 28, 29, 19, 130, 131, 132, 133,
-		  -1
-		},
-		{ 26, 90, 91, 92, 93, 94, 95,
-		  66, 76, 67, 77,
-		  -1
-		},
-	};
-
-	const int page = radio->index - 90;
-	Widget *w;
-
-	w = g_widgetLinkedListTail;
-	while (w != NULL) {
-		bool visible = false;
-
-		for (unsigned int i = 0; visible_widgets[page][i] >= 0; i++) {
-			if (w->index == visible_widgets[page][i]) {
-				visible = true;
-				break;
-			}
-		}
-
-		if (visible) {
-			GUI_Widget_MakeVisible(w);
-		} else {
-			GUI_Widget_MakeInvisible(w);
-		}
-
-		if (w->clickProc == MenuBar_ClickRadioButton) {
-			w->drawParameterNormal.sprite = SHAPE_RADIO_BUTTON_OFF;
-			w->state.selected = 0;
-		}
-
-		w = GUI_Widget_GetNext(w);
-	}
-
-	/* Bit of a hack to make the radio button retain the ON sprite
-	 * after we click something else.
-	 */
-	bool isCheckBox = (radio->drawParameterNormal.sprite == SHAPE_CHECKBOX_OFF)
-			|| (radio->drawParameterNormal.sprite == SHAPE_CHECKBOX_ON);
-	radio->drawParameterNormal.sprite = (isCheckBox)? SHAPE_CHECKBOX_ON: SHAPE_RADIO_BUTTON_ON;
-	radio->state.selected = 1;
-
+	MenuBar_ShowGameControlsPage(w->index - CONTROLS_TAB_FIRST);
 	return true;
 }
 
@@ -870,149 +909,70 @@ MenuBar_ClickHouseColourPresets(Widget *w)
 static void
 MenuBar_CreateGameControls(void)
 {
-	/* 20, 30, 100  -- music label, on/off, slider.
-	 * 21, 31, 101  -- sound label, on/off, slider.
-	 * 22, 32       -- game speed label, button.
-	 * 23, 33       -- hint label, on/off.
-	 * 24, 34       -- subtitles label, on/off.
-	 * 25, 35       -- house colour label and cycle button.
-	 * 27, 28, 29, 130, 131, 132 -- custom house colour red/green/blue labels and sliders.
-	 * 19, 133      -- custom house colour preview and preset boxes.
-	 * 26           -- previous.
-	 *
-	 * 40, 50       -- control style label, mode.
-	 * 41, 51       -- mouse wheel label, mode.
-	 * 42, 52       -- scrolling edge label, on/off.
-	 * 43, 53, 113  -- auto scroll label, on/off, slider.
-	 * 44, 54, 114  -- pan sensitivity label, slider.
-	 *
-	 * 45, 55, 115  -- menubar scale label, slider.
-	 * 46, 56, 116  -- sidebar scale label, slider.
-	 * 47, 57, 117  -- viewport scale label, slider.
-	 * 48, 58       -- hardware effects label, off/on.  Only with the OpenGL driver.
-	 * 49, 59       -- radio voices label, off/both/Piper/Kokoro.
-	 * 66, 76, 67, 77 -- FPS counter label, off/on; floating message log label, off/on.
-	 *
-	 * 60, 70   -- health bars label, off/on/always on.
-	 * 61, 71   -- hi-res overlays label, off/on.
-	 * 62, 72   -- smooth unit animation label, off/on.
-	 * 63, 73   -- infantry squad death label, off/on.
-	 * 64, 74   -- unit target lines label, off/on.
-	 *
-	 * 90, 91, 92, 93, 94   -- radio buttons.
+	/* The widgets of the options are listed in s_controls.
+	 * 19 and 133 are the preview and the preset boxes of the house colour.
 	 */
-
-	const WindowDesc *desc = &g_gameControlWindowDesc;
 	Widget *w;
 
+	/* This also creates the buttons 30 to 34. */
 	GUI_Window_Create(&g_gameControlWindowDesc);
 
-	/* Radio buttons. */
-	for (int page = 0; page < 6; page++) {
-		w = GUI_Widget_Allocate(90 + page, 0, 8 + 10 * page, g_widgetProperties[g_gameControlWindowDesc.index].height - 17, SHAPE_RADIO_BUTTON_OFF, STR_NULL);
+	/* Group buttons. */
+	for (int page = 0; page < CONTROLS_NUM_PAGES; page++) {
+		w = GUI_Widget_Allocate(CONTROLS_TAB_FIRST + page, 0, CONTROLS_TAB_X, CONTROLS_Y + CONTROLS_ROW_H * page, -2, STR_NULL);
 		w->parentID = g_gameControlWindowDesc.index;
-		w->clickProc = MenuBar_ClickRadioButton;
-		w->state.selected = 0;
+		w->flags = g_table_windowWidgets[0].flags;
+		w->width = CONTROLS_TAB_W;
+		w->height = CONTROLS_BUTTON_H;
+		w->data = (void *)s_controls_page_name[page];
+		w->clickProc = MenuBar_ClickGameControlTab;
+		w->drawParameterNormal.proc = MenuBar_DrawGameControlTab;
+		w->drawParameterSelected.proc = MenuBar_DrawGameControlTab;
+		w->drawParameterDown.proc = MenuBar_DrawGameControlTab;
 		g_widgetLinkedListTail = GUI_Widget_Link(g_widgetLinkedListTail, w);
 	}
 
-	/* Labels. */
-	const struct {
-		uint16 index;
-		uint16 position;
-		const char *str;
-	} label[] = {
-		{ 20, 0, String_Get_ByIndex(STR_MUSIC_IS) },
-		{ 21, 1, String_Get_ByIndex(STR_SOUNDS_ARE) },
-		{ 22, 2, String_Get_ByIndex(STR_GAME_SPEED) },
-		{ 23, 3, String_Get_ByIndex(STR_HINTS_ARE) },
-		{ 24, 4, "Subtitles are" },
-		{ 25, 0, "House Color" },
-		{ 27, 1, "Red" },
-		{ 28, 2, "Green" },
-		{ 29, 3, "Blue" },
-		{ 19, 4, "Preview" },
-		{ 40, 0, "Control style" },
-		{ 41, 1, "Mouse wheel" },
-		{ 42, 2, "Scrolling edge" },
-		{ 43, 3, String_Get_ByIndex(STR_AUTO_SCROLL_IS) },
-		{ 44, 4, "Pan sensitivity" },
-		{ 45, 0, "Menubar Scale" },
-		{ 46, 1, "Sidebar Scale" },
-		{ 47, 2, "Viewport Scale" },
-		{ 48, 3, "Hardware effects" },
-		{ 49, VideoA5_HardwareEffectsAvailable() ? 4 : 3, "Radio voices" },
-		{ 66, 0, "FPS counter" },
-		{ 67, 1, "Floating message log" },
-		{ 60, 0, "Health bars" },
-		{ 61, 1, "Hi-res overlays" },
-		{ 62, 2, "Smooth unit animation" },
-		{ 63, 3, "Infantry squad corpses" },
-		{ 64, 4, "Unit target lines" },
-	};
+	/* Labels and buttons. */
+	for (unsigned int i = 0; i < lengthof(s_controls); i++) {
+		const struct GameControl *c = &s_controls[i];
+		const uint16 y = CONTROLS_Y + CONTROLS_ROW_H * c->row;
 
-	for (unsigned int i = 0; i < lengthof(label); i++) {
-		if (label[i].index == 48 && !VideoA5_HardwareEffectsAvailable())
+		if (c->label == 48 && !VideoA5_HardwareEffectsAvailable())
 			continue;
 
-		const uint16 x = desc->widgets[label[i].position].offsetX + (label[i].index >= 60 ? 40 : 0);
-		const uint16 y = desc->widgets[label[i].position].offsetY;
-
-		w = GUI_Widget_Allocate(label[i].index, 0, x, y, -2, STR_NULL);
+		w = GUI_Widget_Allocate(c->label, 0, CONTROLS_LABEL_X, y, -2, STR_NULL);
 		w->parentID = g_gameControlWindowDesc.index;
-		w->data = (void *)label[i].str;
+		w->data = (void *)((c->str != NULL) ? c->str : String_Get_ByIndex(c->stringID));
 		w->drawParameterDown.proc = MenuBar_DrawGameControlLabel;
 		w->drawParameterNormal.proc = MenuBar_DrawGameControlLabel;
 		w->drawParameterSelected.proc = MenuBar_DrawGameControlLabel;
-
 		g_widgetLinkedListTail = GUI_Widget_Link(g_widgetLinkedListTail, w);
-	}
 
-	/* Buttons. */
-	const struct {
-		uint16 index;
-		uint16 position, w;
-	} button[] = {
-		{ 35, 0, 104 }, /* House color palette. */
-		{ 50, 0, 104 }, /* Control style. */
-		{ 51, 1, 104 }, /* Mouse wheel. */
-		{ 52, 2, 104 }, /* Scrolling edge. */
-		{ 53, 3,  46 }, /* Auto scroll. */
-		{ 58, 3,  64 }, /* Hardware effects. */
-		{ 59, VideoA5_HardwareEffectsAvailable() ? 4 : 3, 64 }, /* Radio voices. */
-		{ 76, 0,  64 }, /* FPS counter. */
-		{ 77, 1,  64 }, /* Floating message log. */
-		{ 70, 0,  64 }, /* Health bars. */
-		{ 71, 1,  64 }, /* Hi-res vector graphics. */
-		{ 72, 2,  64 }, /* Smooth unit animation. */
-		{ 73, 3,  64 }, /* Infantry squad corpses. */
-		{ 74, 4,  64 }, /* Selected unit target lines. */
-	};
-
-	for (unsigned int i = 0; i < lengthof(button); i++) {
-		if (button[i].index == 58 && !VideoA5_HardwareEffectsAvailable())
+		if (c->button == 0)
 			continue;
 
-		const uint16 x = desc->widgets[button[i].position].offsetX + (button[i].index >= 60 ? 40 : 0);
-		const uint16 y = desc->widgets[button[i].position].offsetY;
+		w = GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, c->button);
+		if (w == NULL) {
+			w = GUI_Widget_Allocate(c->button, 0, 0, 0, -2, -c->button);
+			w->parentID = g_gameControlWindowDesc.index;
+			w->flags = g_table_windowWidgets[0].flags;
+			w->drawParameterNormal.proc = GUI_Widget_TextButton_Draw;
+			w->drawParameterSelected.proc = GUI_Widget_TextButton_Draw;
+			w->drawParameterDown.proc = GUI_Widget_TextButton_Draw;
+			g_widgetLinkedListTail = GUI_Widget_Link(g_widgetLinkedListTail, w);
+		}
 
-		w = GUI_Widget_Allocate(button[i].index, 0, x, y, -2, -button[i].index);
-		w->parentID = g_gameControlWindowDesc.index;
-		w->flags = g_table_windowWidgets[0].flags;
-		w->width = button[i].w;
-		w->height = 15;
-		w->drawParameterNormal.proc = GUI_Widget_TextButton_Draw;
-		w->drawParameterSelected.proc = GUI_Widget_TextButton_Draw;
-		w->drawParameterDown.proc = GUI_Widget_TextButton_Draw;
-
-		g_widgetLinkedListTail = GUI_Widget_Link(g_widgetLinkedListTail, w);
+		w->offsetX = CONTROLS_BUTTON_X;
+		w->offsetY = y;
+		w->width = c->w;
+		w->height = CONTROLS_BUTTON_H;
 	}
 
-	w = GUI_Widget_Allocate(26, SCANCODE_ESCAPE, 96, 110, -2, STR_PREVIOUS);
+	w = GUI_Widget_Allocate(CONTROLS_PREVIOUS, SCANCODE_ESCAPE, CONTROLS_BUTTON_X, CONTROLS_Y + CONTROLS_ROW_H * CONTROLS_NUM_PAGES + 2, -2, STR_PREVIOUS);
 	w->parentID = g_gameControlWindowDesc.index;
 	w->flags = g_table_windowWidgets[0].flags;
-	w->width = 136;
-	w->height = 15;
+	w->width = CONTROLS_W;
+	w->height = CONTROLS_BUTTON_H;
 	w->drawParameterNormal.proc = GUI_Widget_TextButton_Draw;
 	w->drawParameterSelected.proc = GUI_Widget_TextButton_Draw;
 	w->drawParameterDown.proc = GUI_Widget_TextButton_Draw;
@@ -1021,29 +981,34 @@ MenuBar_CreateGameControls(void)
 	/* Sliders. */
 	const struct {
 		uint16 index;
-		uint16 x, position;
 		int min, max, tics;
 		bool (*clickProc)(Widget *widget);
 	} slider[] = {
-		{ 100, 180, 0, 0, 20, 2, MenuBar_ClickMusicVolumeSlider },
-		{ 101, 180, 1, 0, 20, 2, MenuBar_ClickSoundVolumeSlider },
-		{ 113, 180, 3, 0,  4, 1, MenuBar_ClickScrollSpeedSlider },
-		{ 114, 131, 4, 2,  8, 1, MenuBar_ClickPanSensitivitySlider },
-		{ 115, 131, 0, 1,  8, 1, MenuBar_ClickMenubarScaleSlider },
-		{ 116, 131, 1, 1,  8, 1, MenuBar_ClickSidebarScaleSlider },
-		{ 117, 131, 2, 1,  8, 1, MenuBar_ClickViewportScaleSlider },
-		{ 130, 131, 1, 0, 63, 9, MenuBar_ClickHouseColourSlider },
-		{ 131, 131, 2, 0, 63, 9, MenuBar_ClickHouseColourSlider },
-		{ 132, 131, 3, 0, 63, 9, MenuBar_ClickHouseColourSlider },
-		{ 133, 131, 4, 0,  1, 1, MenuBar_ClickHouseColourPresets },
+		{ 100, 0, 20, 2, MenuBar_ClickMusicVolumeSlider },
+		{ 101, 0, 20, 2, MenuBar_ClickSoundVolumeSlider },
+		{ 113, 0,  4, 1, MenuBar_ClickScrollSpeedSlider },
+		{ 114, 2,  8, 1, MenuBar_ClickPanSensitivitySlider },
+		{ 115, 1,  8, 1, MenuBar_ClickMenubarScaleSlider },
+		{ 116, 1,  8, 1, MenuBar_ClickSidebarScaleSlider },
+		{ 117, 1,  8, 1, MenuBar_ClickViewportScaleSlider },
+		{ 130, 0, 63, 9, MenuBar_ClickHouseColourSlider },
+		{ 131, 0, 63, 9, MenuBar_ClickHouseColourSlider },
+		{ 132, 0, 63, 9, MenuBar_ClickHouseColourSlider },
+		{ 133, 0,  1, 1, MenuBar_ClickHouseColourPresets },
 	};
 
 	for (unsigned int i = 0; i < lengthof(slider); i++) {
-		const uint16 width = 50 + (180 - slider[i].x);
-		const uint16 y = 24 + 17 * slider[i].position;
+		const struct GameControl *c = &s_controls[0];
 		SliderData *data;
 
-		w = Slider_Allocate(slider[i].index, g_gameControlWindowDesc.index, slider[i].x, y, width,
+		while (c->slider != slider[i].index)
+			c++;
+
+		/* Beside the on/off button, if there is one; the handle sticks out a little. */
+		const uint16 x = CONTROLS_BUTTON_X + 3 + ((c->button != 0) ? CONTROLS_SMALL_W + 4 : 0);
+
+		w = Slider_Allocate(slider[i].index, g_gameControlWindowDesc.index, x, CONTROLS_Y + CONTROLS_ROW_H * c->row,
+				CONTROLS_BUTTON_X + CONTROLS_W - 3 - x,
 				(slider[i].index == 133) ? HOUSE_COLOUR_PICKER_H : 12);
 		w->clickProc = slider[i].clickProc;
 
@@ -1076,7 +1041,7 @@ MenuBar_CreateGameControls(void)
 		g_widgetLinkedListTail = GUI_Widget_Link(g_widgetLinkedListTail, w);
 	}
 
-	GUI_Widget_MakeSelected(GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, 90), true);
+	MenuBar_ShowGameControlsPage(s_controls_page);
 }
 
 static void
@@ -1263,6 +1228,10 @@ MenuBar_TickGameControls(void)
 			AudioA5_ReloadRadioVoices();
 			break;
 		case 0x8000 | 76: g_show_fps = !g_show_fps; break;
+		case 0x8000 | 78: /* 3D unit models: off, smooth, voxel. */
+			w = GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, 78);
+			HDModels_SetMode((HDModels_GetMode() + ((w->state.buttonState & 0x04) ? 1 : HD_MODELS_NUM_MODES - 1)) % HD_MODELS_NUM_MODES);
+			break;
 
 		case 0x8000 | 77:
 			g_floating_log = !g_floating_log;
@@ -1353,7 +1322,7 @@ MenuBar_DebugTestColourMenu(void)
 			{ 260,   1 },  /* Options button (head list). */
 			{ 285, 200 },  /* Screenshot (plain Options window). */
 		{ 300,  32 },  /* Game Controls. */
-			{ 340,  94 },  /* Radio button: colour page. */
+			{ 340,  95 },  /* Group button: colours. */
 			{ 380,  35 },  /* House Color button, x3. */
 			{ 410,  35 },
 			{ 440,  35 },
@@ -1571,15 +1540,13 @@ MenuBar_DebugTestColourMenu(void)
 			/* --test-mentat: the in-game Mentat screen. */
 			MenuBar_ClickMentat(NULL);
 		} else {
-			Widget *radio;
-
 			MenuBar_DebugPrintMentat("before");
+			A5_SetMenuCompact(true);
 			g_gameOverlay = GAMEOVERLAY_GAME_CONTROLS;
 			MenuBar_CreateGameControls();
-
-			radio = GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, 94);
-			if (radio != NULL)
-				MenuBar_ClickRadioButton(radio);
+			/* DD_TEST_PAGE: another group than the colours. */
+			const char *page = getenv("DD_TEST_PAGE");
+			MenuBar_ShowGameControlsPage((page != NULL) ? clamp(0, atoi(page), CONTROLS_NUM_PAGES - 1) : CONTROLS_NUM_PAGES - 1);
 
 			if (g_debugTestColourMenu == 4) {
 				/* --test-options-previous: click the yellow preset, as the player would. */
@@ -1621,8 +1588,10 @@ MenuBar_DebugTestColourMenu(void)
 			MenuBar_DebugPrintMentat("after Previous");
 
 		/* Continue game, then look at the menubar. */
-		if (frames == 20)
+		if (frames == 20) {
 			g_gameOverlay = GAMEOVERLAY_NONE;
+			A5_SetMenuCompact(false);
+		}
 
 		if (frames == 80)
 			VideoA5_CaptureScreenshot();
@@ -1695,6 +1664,7 @@ MenuBar_TickOptionsOverlay(void)
 		Unit_Recount();
 
 		Mouse_TransformFromDiv(SCREENDIV_MENU, &g_mouseX, &g_mouseY);
+		A5_SetMenuCompact(false);
 	}
 }
 

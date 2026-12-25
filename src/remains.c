@@ -1,9 +1,9 @@
 /** @file src/remains.c What is left of the dead.
  *
  * A destroyed vehicle leaves its burnt-out hull, and fallen infantry their bodies,
- * where the game would soon have cleared them away.  They stay for a couple of
- * minutes, then wear away into the sand a pixel at a time, in a random order,
- * until nothing is left.
+ * where the game would soon have cleared them away.  A wreck soon crumbles into
+ * the sand a pixel at a time, in a random order, until nothing is left.  A body
+ * does not: it lies there whole for a minute, then fades.
  *
  * Only for show: the game knows nothing of them.
  */
@@ -19,6 +19,7 @@
 #include "animation.h"
 #include "gui/widget.h"
 #include "explosion.h"
+#include "hdmodels.h"
 #include "map.h"
 #include "newui/viewport.h"
 #include "sprites.h"
@@ -29,10 +30,12 @@
 #include "unit.h"
 #include "video/video_a5.h"
 
-#define MAX_REMAINS 64
-#define STAY_TICKS 45         /* Whole for under a second... */
+#define MAX_REMAINS 128
+#define BODY_STAY_TICKS (60 * 60)   /* A body lies whole for a minute... */
+#define BODY_FADE_TICKS (3 * 60)    /* ... then fades. */
+#define STAY_TICKS 45         /* A wreck: whole for under a second... */
 #define DISSOLVE_TICKS 120    /* ... then gone, a pixel at a time, over two seconds. */
-#define MAX_PIXELS (32 * 32)
+#define MAX_PIXELS (HD_WRECK_MAX * HD_WRECK_MAX)
 #define BURN_TICKS (STAY_TICKS + DISSOLVE_TICKS)  /* A wreck burns until it has gone... */
 #define FLAMES_DIE_TICKS 60                       /* the flames die down over this, */
 #define SMOKE_TICKS (4 * 60)                      /* and the smoke lingers this long. */
@@ -40,6 +43,7 @@
 typedef struct Remains {
 	bool used;
 	ALLEGRO_BITMAP *bmp;
+	float scale;                    /* Pixels of the game to one of the bitmap's. */
 	tile32 position;
 	int flip;                       /* ALLEGRO_FLIP_* */
 	ALLEGRO_COLOR tint;
@@ -126,7 +130,7 @@ Remains_Shuffle(Remains *r)
 }
 
 static void
-Remains_Add(ALLEGRO_BITMAP *bmp, tile32 position, int flip, ALLEGRO_COLOR tint, bool burns)
+Remains_Add(ALLEGRO_BITMAP *bmp, float scale, tile32 position, int flip, ALLEGRO_COLOR tint, bool burns)
 {
 	if (bmp == NULL)
 		return;
@@ -149,6 +153,7 @@ Remains_Add(ALLEGRO_BITMAP *bmp, tile32 position, int flip, ALLEGRO_COLOR tint, 
 
 	r->used = true;
 	r->bmp = bmp;
+	r->scale = scale;
 	r->position = position;
 	r->flip = flip;
 	r->tint = tint;
@@ -169,18 +174,26 @@ Remains_AddVehicle(const Unit *u)
 	if (u == NULL)
 		return;
 
+	/* Burnt black, the house colours scorched off. */
+	const ALLEGRO_COLOR burnt = al_map_rgb_f(0.34f, 0.30f, 0.27f);
+	ALLEGRO_BITMAP *hd = HDModels_CopyUnit(u);
+
+	if (hd != NULL) {
+		Remains_Add(hd, 1.0f / HD_WRECK_SCALE, u->o.position, 0, burnt, true);
+		return;
+	}
+
 	Viewport_UnitBodySprite(u, &shapeID, &flip);
 
-	/* Burnt black, the house colours scorched off. */
-	Remains_Add(VideoA5_CopyShape(shapeID, Unit_GetHouseID(u)), u->o.position,
+	Remains_Add(VideoA5_CopyShape(shapeID, Unit_GetHouseID(u)), 1.0f, u->o.position,
 			((flip & 1) ? ALLEGRO_FLIP_HORIZONTAL : 0) | ((flip & 2) ? ALLEGRO_FLIP_VERTICAL : 0),
-			al_map_rgb_f(0.34f, 0.30f, 0.27f), true);
+			burnt, true);
 }
 
 void
 Remains_AddIcon(uint16 iconID, enum HouseType houseID, tile32 position)
 {
-	Remains_Add(VideoA5_CopyIcon(iconID, houseID), Tile_Center(position), 0, al_map_rgb_f(1.0f, 1.0f, 1.0f), false);
+	Remains_Add(VideoA5_CopyIcon(iconID, houseID), 1.0f, Tile_Center(position), 0, al_map_rgb_f(1.0f, 1.0f, 1.0f), false);
 }
 
 /* Takes away the pixels that should be gone by now. */
@@ -225,18 +238,26 @@ Remains_Draw(void)
 			continue;
 
 		const int64_t age = g_timerGame - r->born;
-		const int64_t gone = STAY_TICKS + DISSOLVE_TICKS;
+		const int64_t gone = r->burns ? (BURN_TICKS + SMOKE_TICKS) : (BODY_STAY_TICKS + BODY_FADE_TICKS);
 
-		if (age > gone + (r->burns ? SMOKE_TICKS : 0)) {
+		if (age > gone) {
 			Remains_Free(r);
 			continue;
 		}
 
-		if (age > STAY_TICKS)
+		if (r->burns && age > STAY_TICKS)
 			Remains_Wear(r, (int)(min(age - STAY_TICKS, (int64_t)DISSOLVE_TICKS) * r->pixels / DISSOLVE_TICKS));
 
-		if (!Map_IsUnveiledToHouse(g_playerHouseID, Tile_PackTile(r->position)))
+		const uint16 packed = Tile_PackTile(r->position);
+
+		if (!Map_IsUnveiledToHouse(g_playerHouseID, packed))
 			continue;
+
+		/* Built over. */
+		if (!r->burns && g_map[packed].hasStructure) {
+			Remains_Free(r);
+			continue;
+		}
 
 		int x, y;
 
@@ -248,8 +269,20 @@ Remains_Draw(void)
 
 		const int w = al_get_bitmap_width(r->bmp), h = al_get_bitmap_height(r->bmp);
 
-		if (r->taken < r->pixels)
-			al_draw_tinted_bitmap(r->bmp, r->tint, x - w / 2, y - h / 2, r->flip);
+		ALLEGRO_COLOR tint = r->tint;
+
+		if (!r->burns && age > BODY_STAY_TICKS) {
+			const float left = 1.0f - (float)(age - BODY_STAY_TICKS) / BODY_FADE_TICKS;
+
+			tint = al_map_rgba_f(tint.r, tint.g, tint.b, left);
+		}
+
+		if (r->taken < r->pixels && r->scale == 1.0f) {
+			al_draw_tinted_bitmap(r->bmp, tint, x - w / 2, y - h / 2, r->flip);
+		} else if (r->taken < r->pixels) {
+			al_draw_tinted_scaled_bitmap(r->bmp, tint, 0, 0, w, h,
+					x - w * r->scale / 2, y - h * r->scale / 2, w * r->scale, h * r->scale, r->flip);
+		}
 
 		/* A wreck burns as it crumbles away: the flames catch, cover it while it
 		 * goes, and die down when it has gone; the smoke lingers a while after.
@@ -330,8 +363,9 @@ Remains_DebugShots(void)
 	if (start < 0)
 		start = g_timerGame;
 
-	/* Just hit, then half disintegrated. */
-	if ((shots == 0 && g_timerGame - start > 20) || (shots == 1 && g_timerGame - start > STAY_TICKS + DISSOLVE_TICKS / 2)) {
+	/* Just hit, then wrecks half disintegrated, then only the bodies left. */
+	if ((shots == 0 && g_timerGame - start > 20) || (shots == 1 && g_timerGame - start > STAY_TICKS + DISSOLVE_TICKS / 2)
+			|| (shots == 2 && g_timerGame - start > 12 * 60)) {
 		shots++;
 		VideoA5_CaptureScreenshot();
 	}

@@ -79,6 +79,7 @@ set(DUNEDYNASTY_SRC_FILES
 	src/scenario.c
 	src/sandstorm.c
 	src/airwing.c
+	src/hdmodels.c
 	src/remains.c
 	src/thumper.c
 	src/msglog.c

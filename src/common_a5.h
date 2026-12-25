@@ -9,6 +9,7 @@ extern bool g_headless; /* From --headless: no sound, and the window is hidden. 
 
 extern void A5_InitTransform(bool screen_size_changed);
 extern void A5_SetMenuAlignLeft(bool left);
+extern void A5_SetMenuCompact(bool compact);
 extern bool A5_InitSystem(void);
 extern bool A5_Init(void);
 extern void A5_Uninit(void);

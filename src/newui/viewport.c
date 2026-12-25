@@ -19,6 +19,7 @@
 #include "../fog.h"
 #include "../gfx.h"
 #include "../gui/gui.h"
+#include "../hdmodels.h"
 #include "../house.h"
 #include "../input/input.h"
 #include "../input/mouse.h"
@@ -1744,7 +1745,11 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 		y += (int16)g_table_tilediff[0][u->wobbleIndex].y;
 	}
 
-	Shape_DrawRemap(index, houseID, x, y, 0, s_spriteFlags | 0xA000);
+	const bool drawTurret = (u->spriteOffset >= 0 && ui->turretSpriteID != 0xFFFF && !Tithe_IsCollectorTank(u));
+	const bool drawnHD = HDModels_DrawUnit(u, x, y, drawTurret, (s_spriteFlags & 0x300) == 0x100);
+
+	if (!drawnHD)
+		Shape_DrawRemap(index, houseID, x, y, 0, s_spriteFlags | 0xA000);
 
 	/* XXX: Is it just ACTION_HARVEST, or ACTION_MOVE too? */
 	if (u->o.type == UNIT_HARVESTER && u->actionID == ACTION_HARVEST && u->spriteOffset >= 0 && (u->actionID == ACTION_HARVEST || u->actionID == ACTION_MOVE)) {
@@ -1754,7 +1759,7 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 			Viewport_DrawUnitHarvesting(u, orientation, x, y);
 	}
 
-	if (u->spriteOffset >= 0 && ui->turretSpriteID != 0xFFFF && !Tithe_IsCollectorTank(u)) {
+	if (drawTurret && !drawnHD) {
 		Viewport_DrawUnitTurret(u, ui, x, y);
 	}
 
@@ -1878,9 +1883,14 @@ Viewport_DrawAirUnit(const Unit *u)
 	if (u->o.type == UNIT_CARRYALL && u->o.flags.s.inTransport)
 		index += 3;
 
+	/* ENHANCEMENT -- Mimic the bug that caused carryall shadows to flicker. */
+	const int alpha = ((u->distanceToDestination & 0x1F) <= 0x1) ? 0x390 : 0x360;
+
+	if (HDModels_DrawAirUnit(u, x + g_widgetProperties[WINDOWID_VIEWPORT].xBase, y + g_widgetProperties[WINDOWID_VIEWPORT].yBase,
+			ui->o.flags.hasShadow ? (alpha & 0xFF) : 0))
+		return;
+
 	if (ui->o.flags.hasShadow) {
-		/* ENHANCEMENT -- Mimic the bug that caused carryall shadows to flicker. */
-		const int alpha = ((u->distanceToDestination & 0x1F) <= 0x1) ? 0x390 : 0x360;
 
 		if (smooth_rotation) {
 			Shape_DrawRemapRotate(index, Unit_GetHouseID(u),

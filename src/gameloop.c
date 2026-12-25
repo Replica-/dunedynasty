@@ -20,6 +20,7 @@
 #include "tithe.h"
 #include "daynight.h"
 #include "gui/gui.h"
+#include "hdmodels.h"
 #include "house.h"
 #include "input/input.h"
 #include "input/mouse.h"
@@ -103,6 +104,9 @@ GameLoop_Server_Logic(void)
 
 	if (g_debugTestRemains)
 		Remains_DebugTest();
+
+	if (g_debugTestHDModels)
+		HDModels_DebugTest();
 
 	if (g_debugTestOrders)
 		Unit_DebugTestOrders();

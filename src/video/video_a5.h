@@ -58,6 +58,7 @@ extern void VideoA5_DrawCharAlpha(unsigned char c, const uint8 *pal, int x, int 
 extern bool VideoA5_DrawWSA(void *wsa, int frame, int sx, int sy, int dx, int dy, int w, int h);
 extern void VideoA5_DrawWSAStatic(int frame, int x, int y);
 extern void VideoA5_RebuildPlayerHouse(void);
+extern void VideoA5_GetHouseRamp(enum HouseType houseID, unsigned char ramp[7][3]);  /* The seven colours its sprites are drawn in. */
 extern void VideoA5_RebuildHousePalette(enum HouseType houseID);
 
 extern int VideoA5_GetDesktopWidth(void);

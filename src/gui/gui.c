@@ -28,6 +28,7 @@
 #include "../explosion.h"
 #include "../file.h"
 #include "../gfx.h"
+#include "../hdmodels.h"
 #include "../house.h"
 #include "../ini.h"
 #include "../input/input.h"
@@ -1715,6 +1716,11 @@ GUI_String_Get_ByIndex(int16 stringID)
 
 		case -76: onoff = g_show_fps; break;
 		case -77: onoff = g_floating_log; break;
+		case -78:
+			if (HDModels_GetMode() == HD_MODELS_SMOOTH) return "Smooth";
+			if (HDModels_GetMode() == HD_MODELS_VOXEL) return "Voxel";
+			onoff = 0;
+			break;
 
 		case -70:
 			if (enhancement_draw_health_bars == HEALTH_BAR_ALL_UNITS)

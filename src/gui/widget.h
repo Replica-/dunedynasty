@@ -34,7 +34,8 @@ enum WindowID {
 	WINDOWID_MAINMENU_FRAME     = 13,
 	WINDOWID_MAINMENU_ITEM      = 21,
 	WINDOWID_RENDER_TEXTURE     = 22,
-	WINDOWID_MAX                = 23
+	WINDOWID_GAME_CONTROLS      = 23,
+	WINDOWID_MAX                = 24
 };
 
 struct Widget;
