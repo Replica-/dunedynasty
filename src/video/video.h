@@ -75,6 +75,11 @@ extern void Video_DrawMinimap(int left, int top, int map_scale, enum MinimapDraw
 
 #define Video_DrawCPS                VideoA5_DrawCPS
 #define Video_DrawCPSFill            VideoA5_DrawCPSFill
+#define Video_GetMentatExtraWidth    VideoA5_GetMentatExtraWidth
+#define Video_GetMentatScreenTop     VideoA5_GetMentatScreenTop
+#define Video_GetMentatScreenHeight  VideoA5_GetMentatScreenHeight
+#define Video_DrawMentatFront        VideoA5_DrawMentatFront
+#define Video_DrawMentatPart         VideoA5_DrawMentatPart
 #define Video_DrawCPSRegion          VideoA5_DrawCPSRegion
 #define Video_DrawCPSSpecial         VideoA5_DrawCPSSpecial
 #define Video_DrawCPSSpecialScale    VideoA5_DrawCPSSpecialScale
@@ -83,6 +88,16 @@ extern void Video_DrawMinimap(int left, int top, int map_scale, enum MinimapDraw
 #define Video_DrawChar          VideoA5_DrawChar
 #define Video_DrawCharAlpha     VideoA5_DrawCharAlpha
 #define Video_DrawWSA           VideoA5_DrawWSA
+#define Video_DrawWSAWide       VideoA5_DrawWSAWide
 #define Video_DrawWSAStatic     VideoA5_DrawWSAStatic
+#define Video_PreviewWidth      VideoA5_PreviewWidth
+#define Video_PreviewHeight     VideoA5_PreviewHeight
+#define Video_DrawPreview       VideoA5_DrawPreview
+#define Video_DrawHiresPreview  VideoA5_DrawHiresPreview
+#define Video_IsHouseFilm       VideoA5_IsHouseFilm
+#define Video_DrawShapePreview  VideoA5_DrawShapePreview
+#define Video_DrawCreditsBox    VideoA5_DrawCreditsBox
+#define Video_BeginScaled       VideoA5_BeginScaled
+#define Video_EndScaled         VideoA5_EndScaled
 
 #endif

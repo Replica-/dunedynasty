@@ -22,6 +22,8 @@ extern void Prim_Rect_RGBA(float x1, float y1, float x2, float y2, unsigned char
 extern void Prim_FillRect(float x1, float y1, float x2, float y2, uint8 c);
 extern void Prim_FillRect_i(int x1, int y1, int x2, int y2, uint8 c);
 extern void Prim_FillRect_RGBA(float x1, float y1, float x2, float y2, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha);
+extern void Prim_FillRing_RGB(float cx, float cy, float r1, float r2, unsigned char (*rgb)[3], int num);
+extern void Prim_FillEllipseRows_RGBA(float cx, float cy, float rx, float ry, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha);
 extern void Prim_FillTriangle_RGBA(float x1, float y1, float x2, float y2, float x3, float y3, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha);
 
 /* Additive blending (glowing fire) for the following primitives, or back to normal alpha blending. */

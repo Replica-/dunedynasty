@@ -34,8 +34,8 @@ ScreenDiv g_screenDiv[SCREENDIV_MAX] = {
 	{ 1.0f, 1.0f,   0,   0, 320, 200 }, /* SCREENDIV_MAIN */
 	{ 1.0f, 1.0f,   0,   0, 320, 200 }, /* SCREENDIV_MENU */
 	{ 1.0f, 1.0f,   0,   0, 320,  40 }, /* SCREENDIV_MENUBAR */
-	{ 1.0f, 1.0f, 240,  40,  80, 160 }, /* SCREENDIV_SIDEBAR */
-	{ 1.0f, 1.0f,   0,  40, 240, 160 }, /* SCREENDIV_VIEWPORT */
+	{ 1.0f, 1.0f, 320 - SIDEBAR_WIDTH, 40, SIDEBAR_WIDTH, 160 }, /* SCREENDIV_SIDEBAR */
+	{ 1.0f, 1.0f,   0,  40, 320 - SIDEBAR_WIDTH, 160 }, /* SCREENDIV_VIEWPORT */
 };
 
 void
@@ -494,4 +494,15 @@ GFX_ScreenShake_Offset(void)
 	} else {
 		return -4 * TRUE_DISPLAY_HEIGHT / SCREEN_HEIGHT;
 	}
+}
+
+/* The height of the plate between the frame of the radar and the map in it,
+ * which shows the worm threat.  0 if there is no room for it.
+ */
+int
+GFX_RadarHeaderHeight(void)
+{
+	const ScreenDiv *sidebar = &g_screenDiv[SCREENDIV_SIDEBAR];
+
+	return (sidebar->scalex >= 2.0f && sidebar->height >= 200) ? RADAR_HEADER_HEIGHT : 0;
 }

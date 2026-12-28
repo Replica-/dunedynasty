@@ -51,8 +51,7 @@ assert_compile(sizeof(s_structurePoolBackup.find) == sizeof(s_structureFindArray
 bool
 Structure_SharesPoolElement(enum StructureType type)
 {
-	return (type == STRUCTURE_SLAB_1x1
-	     || type == STRUCTURE_SLAB_2x2
+	return (Structure_IsSlab(type)
 	     || type == STRUCTURE_WALL);
 }
 
@@ -99,14 +98,14 @@ Structure_FindFirst(PoolFindStruct *find,
 Structure *
 Structure_FindNext(PoolFindStruct *find)
 {
-	if (find->index >= s_structureFindCount + 3 && find->index != 0xFFFF)
+	if (find->index >= s_structureFindCount + 4 && find->index != 0xFFFF)
 		return NULL;
 
 	/* First, go to the next index. */
 	find->index++;
 
 	assert(s_structureFindCount <= StructurePool_GetIndex(STRUCTURE_INDEX_MAX_SOFT));
-	for (; find->index < s_structureFindCount + 3; find->index++) {
+	for (; find->index < s_structureFindCount + 4; find->index++) {
 		Structure *s = NULL;
 
 		if (find->index < s_structureFindCount) {
@@ -123,6 +122,10 @@ Structure_FindNext(PoolFindStruct *find)
 			s = Structure_Get_ByIndex(StructurePool_GetIndex(STRUCTURE_INDEX_SLAB_1x1));
 			assert(s->o.index == StructurePool_GetIndex(STRUCTURE_INDEX_SLAB_1x1)
 			    && s->o.type == STRUCTURE_SLAB_1x1);
+		} else if (find->index == s_structureFindCount + 3) {
+			s = Structure_Get_ByIndex(StructurePool_GetIndex(STRUCTURE_INDEX_SLAB_3x2));
+			assert(s->o.index == StructurePool_GetIndex(STRUCTURE_INDEX_SLAB_3x2)
+			    && s->o.type == STRUCTURE_SLAB_3x2);
 		}
 
 		if (s == NULL)
@@ -161,6 +164,7 @@ Structure_Init(void)
 
 	Structure_Allocate(0, STRUCTURE_SLAB_1x1);
 	Structure_Allocate(0, STRUCTURE_SLAB_2x2);
+	Structure_Allocate(0, STRUCTURE_SLAB_3x2);
 	Structure_Allocate(0, STRUCTURE_WALL);
 }
 
@@ -211,6 +215,11 @@ Structure_Allocate(uint16 index, enum StructureType type)
 
 		case STRUCTURE_SLAB_2x2:
 			index = StructurePool_GetIndex(STRUCTURE_INDEX_SLAB_2x2);
+			s = Structure_Get_ByIndex(index);
+			break;
+
+		case STRUCTURE_SLAB_3x2:
+			index = StructurePool_GetIndex(STRUCTURE_INDEX_SLAB_3x2);
 			s = Structure_Get_ByIndex(index);
 			break;
 

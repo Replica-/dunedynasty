@@ -16,6 +16,7 @@
 #include "../explosion.h"
 #include "../gui/widget.h"
 #include "../airwing.h"
+#include "../terrain.h"
 #include "../fog.h"
 #include "../gfx.h"
 #include "../gui/gui.h"
@@ -350,8 +351,7 @@ Viewport_Server_Place(House *h, Structure *s, uint16 packed)
 	} else {
 		Server_Send_PlaySound(1 << houseID, EFFECT_ERROR_OCCURRED);
 
-		if (s->o.type == STRUCTURE_SLAB_1x1
-		 || s->o.type == STRUCTURE_SLAB_2x2) {
+		if (Structure_IsSlab(s->o.type)) {
 			Server_Send_StatusMessage1(1 << houseID, 2,
 					STR_CAN_NOT_PLACE_FOUNDATION_HERE);
 		} else {
@@ -1099,6 +1099,36 @@ Viewport_TileIsDebris(uint16 iconID)
 	return false;
 }
 
+static bool
+Viewport_TileIsVeiled(uint16 packed)
+{
+	const FogOfWarTile *f = &g_mapVisible[packed];
+
+	return (f->fogSpriteID == g_veiledSpriteID - 1) || (f->fogSpriteID == g_veiledSpriteID);
+}
+
+/* Does the ground show between the parts of a building, as it is not on concrete? */
+bool
+Viewport_IsOpenBuilding(uint16 packed, uint16 iconID, bool hasStructure)
+{
+	if (g_mapOnSlab[packed] || !VideoA5_IconIsOpen(iconID))
+		return false;
+
+	/* Some buildings have a plain slab as a part of them. */
+	return iconID != g_builtSlabSpriteID || hasStructure;
+}
+
+/* The ground that is shown on a tile: that under the rubble or an open building, if there is any. */
+static uint16
+Viewport_GetGroundID(uint16 packed)
+{
+	const bool veiled = Viewport_TileIsVeiled(packed);
+	const uint16 iconID = veiled ? g_map[packed].groundSpriteID : g_mapVisible[packed].groundSpriteID;
+	const bool hasStructure = veiled ? g_map[packed].hasStructure : g_mapVisible[packed].hasStructure;
+
+	return (Viewport_TileIsDebris(iconID) || Viewport_IsOpenBuilding(packed, iconID, hasStructure)) ? (g_mapSpriteID[packed] & ~0x8000) : iconID;
+}
+
 static void
 Viewport_DrawTilesInRange(int x0, int y0,
 		int viewportX1, int viewportY1, int viewportX2, int viewportY2,
@@ -1124,6 +1154,16 @@ Viewport_DrawTilesInRange(int x0, int y0,
 
 	Video_HoldBitmapDrawing(true);
 
+	/* The ground goes first, as it is in another picture than the rest. */
+	for (y = y0, top = viewportY1; g_detailed_terrain && draw_tile && top < viewportY2; top += TILE_SIZE, y++) {
+		for (x = x0, left = viewportX1; left < viewportX2; left += TILE_SIZE, x++) {
+			const uint16 packed = Tile_PackXY(x, y);
+
+			if ((hardware_fog || !Viewport_TileIsVeiled(packed)) && Terrain_Draws(Viewport_GetGroundID(packed)))
+				Terrain_DrawTile(x, y, left, top);
+		}
+	}
+
 	y = y0;
 	for (top = viewportY1; top < viewportY2; top += TILE_SIZE, y++) {
 		int curPos = Tile_PackXY(x0, y);
@@ -1141,14 +1181,21 @@ Viewport_DrawTilesInRange(int x0, int y0,
 				const uint16 overlayID = veiled ? t->overlaySpriteID : f->overlaySpriteID;
 				const enum HouseType tileHouse = veiled ? t->houseID : f->houseID;
 
-				if (Viewport_TileIsDebris(groundID)) {
+				const bool debris = Viewport_TileIsDebris(groundID);
+				const bool open = !debris && Viewport_IsOpenBuilding(curPos, groundID, veiled ? t->hasStructure : f->hasStructure);
+
+				if (debris || open) {
 					const uint16 iconID = g_mapSpriteID[curPos] & ~0x8000;
 
-					Video_DrawIcon(iconID, HOUSE_HARKONNEN, left, top);
+					if (!Terrain_Draws(iconID))
+						Video_DrawIcon(iconID, HOUSE_HARKONNEN, left, top);
 				}
 
-				if (groundID)
+				if (open) {
+					VideoA5_DrawOpenIcon(groundID, tileHouse, left, top);
+				} else if (groundID && !Terrain_Draws(groundID)) {
 					Video_DrawIcon(groundID, tileHouse, left, top);
+				}
 
 				if (overlayID != 0)
 					Video_DrawIcon(overlayID, tileHouse, left, top);
@@ -1197,6 +1244,15 @@ Viewport_DrawTiles(void)
 
 	/* ENHANCEMENT -- Draw fog over the top of units. */
 	const bool draw_fog = enhancement_fog_covers_units ? false : true;
+
+	if (g_detailed_terrain) {
+		Terrain_Begin();
+
+		for (int packed = 0; packed < MAP_SIZE_MAX * MAP_SIZE_MAX; packed++)
+			Terrain_SetTile(packed, Viewport_GetGroundID(packed));
+
+		Terrain_End();
+	}
 
 	Viewport_DrawTilesInRange(x0, y0, viewportX1, viewportY1, viewportX2, viewportY2, true, draw_fog);
 }
@@ -1970,7 +2026,7 @@ Viewport_DrawInterface(enum HouseType houseID, int x, int blurx)
 	/* Scaling factor between sidebar -> viewport->scale. */
 	float scale = sidebar->scaley / viewport->scaley;
 
-	for (int y = sidebar->height - 85 - 52; y + 52 - 1 >= 17; y -= 52) {
+	for (int y = sidebar->height - GFX_RadarHeaderHeight() - 85 - 52; y + 52 - 1 >= 17; y -= 52) {
 #if 0
 		/* Translate y in sidebar's coordinates -> screen -> viewport coordinates. */
 		float screen_y = sidebar->y + sidebar->scale * y;
@@ -1981,7 +2037,7 @@ Viewport_DrawInterface(enum HouseType houseID, int x, int blurx)
 	}
 
 	Video_DrawCPSSpecialScale(CPS_SIDEBAR_TOP, houseID, x, 0, scale);
-	Video_DrawCPSSpecialScale(CPS_SIDEBAR_BOTTOM, houseID, x, (sidebar->height - 85) * scale, scale);
+	Video_DrawCPSSpecialScale(CPS_SIDEBAR_BOTTOM, houseID, x, (sidebar->height - GFX_RadarHeaderHeight() - 85) * scale, scale);
 }
 
 /* Viewport_RenderBrush:

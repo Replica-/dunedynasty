@@ -13,6 +13,8 @@
  */
 
 #include <assert.h>
+#include <ctype.h>
+#include <math.h>
 
 #ifdef __APPLE__
 # include <OpenGL/gl.h>
@@ -44,6 +46,9 @@
 #include "video_a5.h"
 
 #include "../common_a5.h"
+#include "../daynight.h"
+#include "../relief.h"
+#include "../terrain.h"
 #include "../config.h"
 #include "../enhancement.h"
 #include "../file.h"
@@ -100,6 +105,18 @@ typedef struct CPSStore {
 	/* gfx/widescreen/<name>.png: the picture carried on to the right, if there is one. */
 	ALLEGRO_BITMAP *wide;
 	bool wide_loaded;
+
+	/* gfx/hires/<filename>.png: the same picture with more detail, if there is one. */
+	ALLEGRO_BITMAP *hires;
+	bool hires_loaded;
+
+	/* gfx/hires/<filename>.tall.png: a mentat with a higher screen in the wall. */
+	ALLEGRO_BITMAP *tall;
+	bool tall_loaded;
+
+	/* gfx/hires/<filename>.parts.png: the moving parts of a mentat that go with it. */
+	ALLEGRO_BITMAP *parts;
+	bool parts_loaded;
 } CPSStore;
 
 typedef struct FadeInAux {
@@ -176,6 +193,8 @@ static ALLEGRO_BITMAP *interface_texture; /* cps, wsa, and fonts. */
 static ALLEGRO_BITMAP *icon_texture;      /* 16x16 tiles. */
 static ALLEGRO_BITMAP *icon_texture32;    /* 32x32 tiles. */
 static ALLEGRO_BITMAP *icon_texture48;    /* 48x48 tiles. */
+static ALLEGRO_BITMAP *icon_texture_open; /* The same as icon_texture, but buildings have no floor. */
+static bool s_icon_open[ICONID_MAX];
 static ALLEGRO_BITMAP *shape_texture;     /* in game shapes. */
 static ALLEGRO_BITMAP *mentat_texture;    /* XXX - temporary bitmap for mentats. */
 static ALLEGRO_BITMAP *region_texture;    /* strategic map shapes. */
@@ -185,6 +204,8 @@ static ALLEGRO_BITMAP *s_font[FONTID_MAX][256];
 static ALLEGRO_MOUSE_CURSOR *s_cursor[CURSOR_MAX];
 
 static ALLEGRO_BITMAP *s_minimap;
+
+static void VideoA5_UninitPreviews(void);
 static int s_minimap_colour[MAP_SIZE_MAX * MAP_SIZE_MAX];
 
 /* OpenGL post-processing (on by default): the finished frame is copied and drawn
@@ -231,7 +252,6 @@ static const char s_post_default_frag[] =
 	"}\n";
 
 static bool take_screenshot = false;
-bool g_show_fps = true;
 static FadeInAux s_fadeInAux;
 
 /* VideoA5_GetNextXY:
@@ -655,6 +675,9 @@ VideoA5_UninitCPSStore(void)
 
 		al_destroy_bitmap(s_cps->bmp);
 		al_destroy_bitmap(s_cps->wide);
+		al_destroy_bitmap(s_cps->hires);
+		al_destroy_bitmap(s_cps->tall);
+		al_destroy_bitmap(s_cps->parts);
 		free(s_cps);
 
 		s_cps = next;
@@ -704,18 +727,24 @@ VideoA5_Uninit(void)
 	al_destroy_bitmap(scratch);
 	scratch = NULL;
 
+	VideoA5_UninitPreviews();
+
 	al_destroy_bitmap(s_minimap);
 	s_minimap = NULL;
 
 	al_destroy_bitmap(interface_texture);
 	interface_texture = NULL;
 
+	Relief_Uninit();
+	Terrain_Uninit();
 	al_destroy_bitmap(icon_texture);
 	al_destroy_bitmap(icon_texture32);
 	al_destroy_bitmap(icon_texture48);
+	al_destroy_bitmap(icon_texture_open);
 	icon_texture = NULL;
 	icon_texture32 = NULL;
 	icon_texture48 = NULL;
+	icon_texture_open = NULL;
 
 	al_destroy_bitmap(shape_texture);
 	al_destroy_bitmap(mentat_texture);
@@ -752,12 +781,6 @@ VideoA5_ToggleFullscreen(void)
 	/* Free CPS store when we toggle fullscreen mode, important for Direct3D. */
 	VideoA5_DisplayFound();
 	Timer_IsStarted(TIMER_GAME) ? Video_GrabCursor() : Video_UngrabCursor();
-}
-
-void
-VideoA5_ToggleFPS(void)
-{
-	g_show_fps = !g_show_fps;
 }
 
 void
@@ -850,10 +873,6 @@ VideoA5_CreateWhiteMaskIndexed(unsigned char *buf,
 void
 VideoA5_Tick(void)
 {
-	static double l_last_time;
-	static double l_last_fps;
-	static int l_fps;
-
 	if (take_screenshot) {
 		struct tm *tm;
 		time_t timep;
@@ -873,76 +892,6 @@ VideoA5_Tick(void)
 
 		al_save_bitmap(filepath, al_get_backbuffer(display));
 		fprintf(stdout, "screenshot: %s\n", filepath);
-	}
-
-	if (g_show_fps) {
-		/* The slowest frame of the last half second shows a dip the average hides. */
-		static double l_prev_frame;
-		static double l_worst_frame;
-		static double l_last_worst;
-		const double curr_time = al_get_time();
-		char str[32];
-
-		if (l_prev_frame > 0.0 && curr_time - l_prev_frame > l_worst_frame)
-			l_worst_frame = curr_time - l_prev_frame;
-		l_prev_frame = curr_time;
-
-		/* Don't clobber the current font state.  The size of the menu bar's
-		 * text, top right of the map, on a dark box.
-		 */
-		const int len = snprintf(str, sizeof(str), "FPS:%4.1f max %.0fms", l_last_fps, 1000.0 * l_last_worst);
-		const float scale = max(1.0f, (float)(int)(g_screenDiv[SCREENDIV_MENUBAR].scalex + 0.5f));
-		const float x0 = g_screenDiv[SCREENDIV_SIDEBAR].x - (6.0f * len + 12.0f) * scale;
-		const float y0 = g_screenDiv[SCREENDIV_VIEWPORT].y + 4.0f * scale;
-		const float h = al_get_bitmap_height(s_font[2]['0']);
-
-		/* Straight onto the screen's back buffer, in its pixels, so that nothing the
-		 * game or the menus left behind (a target, a transform, a clipping area, a
-		 * blender, a palette) can move it, hide it or colour it.
-		 */
-		ALLEGRO_BITMAP *prev_target = al_get_target_bitmap();
-		ALLEGRO_BITMAP *backbuffer = al_get_backbuffer(display);
-		ALLEGRO_TRANSFORM prev_transform, identity;
-		int cx, cy, cw, ch;
-		int old_op, old_src, old_dst;
-
-		al_set_target_bitmap(backbuffer);
-		al_copy_transform(&prev_transform, al_get_current_transform());
-		al_identity_transform(&identity);
-		al_use_transform(&identity);
-		al_get_clipping_rectangle(&cx, &cy, &cw, &ch);
-		al_set_clipping_rectangle(0, 0, al_get_bitmap_width(backbuffer), al_get_bitmap_height(backbuffer));
-		al_get_blender(&old_op, &old_src, &old_dst);
-		al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_INVERSE_ALPHA);
-
-		al_draw_filled_rectangle(x0 - 2.0f * scale, y0 - 2.0f * scale,
-				x0 + (6.0f * len + 1.0f) * scale, y0 + (h + 1.0f) * scale, al_map_rgba(0, 0, 0, 160));
-
-		for (int i = 0; i < len; i++) {
-			const unsigned char c = str[i];
-			ALLEGRO_BITMAP *glyph = s_font[2][c];
-
-			if (glyph == NULL) continue;
-
-			al_draw_tinted_scaled_bitmap(glyph, al_map_rgb(255, 255, 255), 0, 0,
-					al_get_bitmap_width(glyph), al_get_bitmap_height(glyph),
-					x0 + 6.0f * scale * i, y0,
-					al_get_bitmap_width(glyph) * scale, al_get_bitmap_height(glyph) * scale, 0);
-		}
-
-		al_set_blender(old_op, old_src, old_dst);
-		al_set_clipping_rectangle(cx, cy, cw, ch);
-		al_use_transform(&prev_transform);
-		al_set_target_bitmap(prev_target);
-
-		l_fps++;
-		if (curr_time - l_last_time >= 0.5f) {
-			l_last_fps = l_fps / (curr_time - l_last_time);
-			l_last_worst = l_worst_frame;
-			l_worst_frame = 0.0;
-			l_last_time = al_get_time();
-			l_fps = 0;
-		}
 	}
 
 	/* Draw software mouse cursor for people who have trouble with hardware cursors. */
@@ -1132,7 +1081,15 @@ Video_ShadeScreen(int alpha)
 	alpha = clamp(0x00, alpha, 0xFF);
 
 	A5_UseTransform(SCREENDIV_MAIN);
+
+	/* All of it: the in-game options leave their own offset and scale behind. */
+	ALLEGRO_TRANSFORM previous, identity;
+	al_copy_transform(&previous, al_get_current_transform());
+	al_identity_transform(&identity);
+	al_use_transform(&identity);
+
 	al_draw_filled_rectangle(0.0f, 0.0f, TRUE_DISPLAY_WIDTH, TRUE_DISPLAY_HEIGHT, al_map_rgba(0, 0, 0, alpha));
+	al_use_transform(&previous);
 
 	A5_UseTransform(prev_transform);
 }
@@ -1509,6 +1466,12 @@ VideoA5_ExportCPS(enum SearchDirectory dir, const char *filename, unsigned char 
 	cps->next = NULL;
 	cps->wide = NULL;
 	cps->wide_loaded = false;
+	cps->hires = NULL;
+	cps->hires_loaded = false;
+	cps->tall = NULL;
+	cps->tall_loaded = false;
+	cps->parts = NULL;
+	cps->parts_loaded = false;
 	if (dir == SEARCHDIR_CAMPAIGN_DIR) {
 		snprintf(cps->filename, sizeof(cps->filename), "%s%s", g_campaign_list[g_campaign_selected].dir_name, filename);
 	} else {
@@ -1571,6 +1534,9 @@ VideoA5_FreeCPS(CPSStore *cps)
 {
 	al_destroy_bitmap(cps->bmp);
 	al_destroy_bitmap(cps->wide);
+	al_destroy_bitmap(cps->hires);
+	al_destroy_bitmap(cps->tall);
+	al_destroy_bitmap(cps->parts);
 	free(cps);
 }
 
@@ -1693,13 +1659,115 @@ VideoA5_InitCPS(void)
 	cps_mapmach->bmp = VideoA5_ConvertToVideoBitmap(cps_mapmach->bmp);
 }
 
+/* The more detailed version of a picture, or NULL.  Only Dune II's own pictures have one,
+ * as a campaign's picture of the same name may be different.
+ */
+static ALLEGRO_BITMAP *
+VideoA5_LoadHires(const CPSStore *cps, const char *ext)
+{
+	if (strchr(cps->filename, '/') != NULL)
+		return NULL;
+
+	char path[PATH_MAX];
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+	snprintf(path, sizeof(path), "%s/gfx/hires/%s%s", g_dune_data_dir, cps->filename, ext);
+#pragma GCC diagnostic pop
+
+	if (!al_filename_exists(path))
+		return NULL;
+
+	/* It is drawn at about its own size or smaller. */
+	const int flags = al_get_new_bitmap_flags();
+	al_set_new_bitmap_flags(flags | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR | ALLEGRO_MIPMAP);
+	ALLEGRO_BITMAP *bmp = al_load_bitmap(path);
+	al_set_new_bitmap_flags(flags);
+
+	return bmp;
+}
+
+static ALLEGRO_BITMAP *
+VideoA5_GetHiresPicture(CPSStore *cps)
+{
+	if (!cps->hires_loaded) {
+		cps->hires_loaded = true;
+		cps->hires = VideoA5_LoadHires(cps, ".png");
+	}
+
+	return cps->hires;
+}
+
+/* Draw one of the 15 moving parts of a mentat (eyes, mouth, shoulder, hands) from the more
+ * detailed picture.  They are below each other in there, one unit apart, in the units of
+ * the original picture.  Returns false if there is no such picture.
+ */
+bool
+VideoA5_DrawMentatPart(const char *filename, enum ShapeID first, int part, int x, int y)
+{
+	CPSStore *cps = VideoA5_LoadCPS(SEARCHDIR_GLOBAL_DATA_DIR, filename);
+
+	if (cps == NULL || VideoA5_GetHiresPicture(cps) == NULL)
+		return false;
+
+	if (!cps->parts_loaded) {
+		cps->parts_loaded = true;
+		cps->parts = VideoA5_LoadHires(cps, ".parts.png");
+	}
+
+	if (cps->parts == NULL)
+		return false;
+
+	int width = 1, height = 0, top = 0;
+
+	for (int i = 0; i < 15; i++) {
+		if (i == part)
+			top = height;
+
+		width = max(width, Shape_Width(first + i));
+		height += Shape_Height(first + i) + 1;
+	}
+
+	const float zx = (float)al_get_bitmap_width(cps->parts) / width;
+	const float zy = (float)al_get_bitmap_height(cps->parts) / height;
+	const int w = Shape_Width(first + part);
+	const int h = Shape_Height(first + part);
+
+	al_draw_scaled_bitmap(cps->parts, 0, zy * top, zx * w, zy * h, x, y, w, h, 0);
+	return true;
+}
+
+/* What the mentat hides of the lower edge of a higher screen, drawn after its contents. */
+void
+VideoA5_DrawMentatFront(const char *filename)
+{
+	CPSStore *cps = VideoA5_LoadCPS(SEARCHDIR_GLOBAL_DATA_DIR, filename);
+
+	if (cps == NULL || cps->tall == NULL || VideoA5_GetMentatScreenTop() == 48)
+		return;
+
+	const float x = 126.0f, y = 158.0f, w = 50.0f, h = 10.0f;
+	const float zy = al_get_bitmap_height(cps->tall) / 200.0f;
+	const float zx = zy / 1.2f;
+
+	al_draw_scaled_bitmap(cps->tall, zx * x, zy * y, zx * w, zy * h, x, y, w, h, 0);
+}
+
 void
 VideoA5_DrawCPS(enum SearchDirectory dir, const char *filename)
 {
 	CPSStore *cps = VideoA5_LoadCPS(dir, filename);
 
-	if (cps != NULL)
+	if (cps == NULL)
+		return;
+
+	ALLEGRO_BITMAP *hires = VideoA5_GetHiresPicture(cps);
+
+	if (hires != NULL) {
+		al_draw_scaled_bitmap(hires, 0, 0, al_get_bitmap_width(hires), al_get_bitmap_height(hires),
+				0, 0, al_get_bitmap_width(cps->bmp), al_get_bitmap_height(cps->bmp), 0);
+	} else {
 		al_draw_bitmap(cps->bmp, 0, 0, 0);
+	}
 }
 
 /* The mentat screens show a TV in a beveled frame, which the picture cuts off
@@ -1710,6 +1778,9 @@ VideoA5_DrawCPS(enum SearchDirectory dir, const char *filename)
 #define MENTAT_FRAME_TOP        47
 #define MENTAT_FRAME_BOTTOM     160
 #define MENTAT_FRAME_THICKNESS  24
+#define MENTAT_FRAME_CUT        280     /* Where the frame is lengthened. */
+#define MENTAT_TALL_EXTRA_WIDTH 28      /* From here on the screen is higher, too. */
+#define MENTAT_EXTRA_WIDTH_MAX  54      /* Makes the 184x112 screen 16:9, as the pixels are higher than wide. */
 
 static struct {
 	ALLEGRO_BITMAP *src;
@@ -1897,6 +1968,56 @@ VideoA5_GetWidescreenPicture(CPSStore *cps)
 
 	return cps->wide;
 }
+
+/* How much wider than the original the screen in the last drawn mentat picture is. */
+static int s_mentatExtraWidth = 0;
+
+int
+VideoA5_GetMentatExtraWidth(void)
+{
+	return s_mentatExtraWidth;
+}
+
+/* The rows of that screen: 48 to 159 in the original, more if there is a picture for it. */
+static bool s_mentatScreenTall = false;
+
+int
+VideoA5_GetMentatScreenTop(void)
+{
+	return s_mentatScreenTall ? 34 : 48;
+}
+
+int
+VideoA5_GetMentatScreenHeight(void)
+{
+	return s_mentatScreenTall ? 132 : 112;
+}
+
+/* Fill the area around a more detailed mentat picture with the planks from its top.
+ * The picture itself is drawn extra wider than w.
+ */
+static void
+VideoA5_DrawHiresWall(ALLEGRO_BITMAP *hires, ALLEGRO_COLOR tint, float w, float h, float extra,
+		float x1, float y1, float x2, float y2)
+{
+	const float bandTop = 3.0f, bandH = 19.0f;
+	const float hiresW = al_get_bitmap_width(hires);
+	const float zoomY = al_get_bitmap_height(hires) / h;
+
+	if (x1 > -0.5f && y1 > -0.5f && x2 < w + extra + 0.5f && y2 < h + 0.5f)
+		return;
+
+	/* Every other one is mirrored, so the joins do not show. */
+	for (int j = (int)floorf(y1 / bandH); j * bandH < y2; j++) {
+		for (int i = (int)floorf(x1 / w); i * w < x2; i++) {
+			const int flags = ((i & 1) ? ALLEGRO_FLIP_HORIZONTAL : 0) | ((j & 1) ? ALLEGRO_FLIP_VERTICAL : 0);
+
+			al_draw_tinted_scaled_bitmap(hires, tint, 0, bandTop * zoomY, hiresW, bandH * zoomY,
+					i * w + ((i > 0) ? extra : 0.0f), j * bandH, w, bandH, flags);
+		}
+	}
+}
+
 /* Draw a full-screen CPS picture, and fill the empty bars that a window of
  * another shape than 4:3 leaves around it.  Where the picture is a mentat
  * screen, the TV frame is first completed on the right, and then a wall is
@@ -1914,6 +2035,9 @@ VideoA5_DrawCPSFill(enum SearchDirectory dir, const char *filename)
 	const float bandTop = 3.0f;    /* ... starting a little below the very top edge. */
 
 	CPSStore *cps = VideoA5_LoadCPS(dir, filename);
+
+	s_mentatExtraWidth = 0;
+	s_mentatScreenTall = false;
 
 	if (cps == NULL)
 		return;
@@ -1938,6 +2062,52 @@ VideoA5_DrawCPSFill(enum SearchDirectory dir, const char *filename)
 
 	/* A little darker than the picture, as it is further from the light. */
 	const ALLEGRO_COLOR tint = al_map_rgba_f(0.85f, 0.85f, 0.85f, 1.0f);
+
+	/* A more detailed picture is wide already.  Beyond it, its edges carry on in the shade. */
+	ALLEGRO_BITMAP *hires = VideoA5_GetHiresPicture(cps);
+
+	if (hires != NULL) {
+		const ALLEGRO_BITMAP *normal = hires;
+		const float hiresH = al_get_bitmap_height(hires);
+		const float hiresW = al_get_bitmap_width(hires);
+		const float fullW = 1.2f * hiresW * h / hiresH;    /* The original's pixels are higher than wide. */
+
+		/* As far as there is room, the screen in the wall is made wider, up to 16:9: the
+		 * part of the picture left of the cut is drawn as it is, and the part right of it
+		 * further to the right, starting earlier, so the frame and the wall carry on.
+		 */
+		if (strncmp(filename, "MENTAT", 6) == 0)
+			s_mentatExtraWidth = clamp(0, (int)(w + right) - (MENTAT_FRAME_RIGHT + 18), MENTAT_EXTRA_WIDTH_MAX);
+
+		/* A wide screen is also made higher, so that the pictures fit in. */
+		if (s_mentatExtraWidth >= MENTAT_TALL_EXTRA_WIDTH) {
+			if (!cps->tall_loaded) {
+				cps->tall_loaded = true;
+				cps->tall = VideoA5_LoadHires(cps, ".tall.png");
+			}
+
+			if (cps->tall != NULL)
+				hires = cps->tall;
+		}
+
+		s_mentatScreenTall = (hires != normal);
+
+		const float extra = s_mentatExtraWidth;
+		const float cut = MENTAT_FRAME_CUT;
+		const float zoomX = hiresW / fullW;
+
+		VideoA5_DrawHiresWall(hires, tint, fullW, h, extra, -left, -top, w + right, h + bottom);
+
+		if (s_mentatExtraWidth <= 0) {
+			al_draw_scaled_bitmap(hires, 0, 0, hiresW, hiresH, 0, 0, fullW, h, 0);
+		} else {
+			const float from = cut - extra;
+
+			al_draw_scaled_bitmap(hires, 0, 0, cut * zoomX, hiresH, 0, 0, cut, h, 0);
+			al_draw_scaled_bitmap(hires, from * zoomX, 0, hiresW - from * zoomX, hiresH, cut, 0, fullW - from, h, 0);
+		}
+		return;
+	}
 
 	ALLEGRO_BITMAP *frame = VideoA5_GetMentatFrame(cps->bmp);
 	ALLEGRO_BITMAP *wide = VideoA5_GetWidescreenPicture(cps);
@@ -2073,6 +2243,34 @@ VideoA5_DrawCPSRegion(enum SearchDirectory dir, const char *filename, int sx, in
 		al_draw_bitmap_region(cps->bmp, sx, sy, w, h, dx, dy, 0);
 }
 
+/* The top or bottom of the side bar, made as wide as the side bar is now by
+ * drawing a piece from its middle twice.  That piece is a whole number of twists
+ * of the rope, so it does not show.  The bottom is made higher in the same way.
+ */
+static void
+VideoA5_DrawSidebarPiece(const struct CPSSpecialCoord *coord, int sx, int sy, float x, float y, float scale)
+{
+	const int extra_w = SIDEBAR_WIDTH - SIDEBAR_WIDTH_ORIGINAL;
+	const int extra_h = (coord == &cps_special_coord[CPS_SIDEBAR_BOTTOM]) ? GFX_RadarHeaderHeight() : 0;
+	const int split_x = 56;
+	const int split_y = (extra_h > 0) ? 53 : coord->h;
+
+	/* From, size and to. */
+	const int col[3][3] = {
+		{ 0, split_x, 0 }, { split_x - extra_w, extra_w, split_x }, { split_x, coord->w - split_x, split_x + extra_w }
+	};
+	const int row[3][3] = {
+		{ 0, split_y, 0 }, { split_y - extra_h, extra_h, split_y }, { split_y, coord->h - split_y, split_y + extra_h }
+	};
+
+	for (int j = 0; j < 3; j++) {
+		for (int i = 0; row[j][1] > 0 && i < 3; i++) {
+			al_draw_scaled_bitmap(interface_texture, sx + col[i][0], sy + row[j][0], col[i][1], row[j][1],
+					x + scale * col[i][2], y + scale * row[j][2], scale * col[i][1], scale * row[j][1], 0);
+		}
+	}
+}
+
 void
 VideoA5_DrawCPSSpecial(enum CPSID cpsID, enum HouseType houseID, int x, int y)
 {
@@ -2105,6 +2303,11 @@ VideoA5_DrawCPSSpecial(enum CPSID cpsID, enum HouseType houseID, int x, int y)
 		}
 	}
 
+	if (coord->w == SIDEBAR_WIDTH_ORIGINAL) {
+		VideoA5_DrawSidebarPiece(coord, sx, sy, x, y, 1.0f);
+		return;
+	}
+
 	al_draw_bitmap_region(interface_texture, sx, sy, coord->w, coord->h, x, y, 0);
 }
 
@@ -2123,6 +2326,11 @@ VideoA5_DrawCPSSpecialScale(enum CPSID cpsID, enum HouseType houseID, int x, int
 		sy += 23 * houseID;
 	} else {
 		sy += 4 * houseID;
+	}
+
+	if (coord->w == SIDEBAR_WIDTH_ORIGINAL) {
+		VideoA5_DrawSidebarPiece(coord, sx, sy, x, y, scale);
+		return;
 	}
 
 	al_draw_scaled_bitmap(interface_texture, sx, sy, coord->w, coord->h,
@@ -2162,6 +2370,9 @@ VideoA5_CreateIconConnectivities(void)
 	assert(connect != NULL);
 
 	for (enum StructureType s = STRUCTURE_PALACE; s < STRUCTURE_MAX; s++) {
+		if (Structure_IsSlab(s))
+			continue;
+
 		const enum StructureLayout layout = g_table_structureInfo[s].layout;
 		const enum IconMapEntries group = g_table_structureInfo[s].iconGroup;
 		const int w = g_table_structure_layoutSize[layout].width;
@@ -2563,6 +2774,225 @@ static const struct {
 	{  0, ICM_ICONGROUP_EOF }
 };
 
+/* The ground of the detailed terrain is painted after these. */
+static void
+VideoA5_ReadGroundIcons(ALLEGRO_BITMAP *membmp)
+{
+	al_lock_bitmap(membmp, ALLEGRO_PIXEL_FORMAT_ANY, ALLEGRO_LOCK_READONLY);
+
+	for (uint16 iconID = 0; iconID < ICONID_MAX; iconID++) {
+		const IconCoord *coord = &s_icon[iconID][HOUSE_HARKONNEN];
+		unsigned char rgb[TILE_SIZE * TILE_SIZE][3];
+
+		if (coord->sx == 0 || coord->sy == 0
+				|| !(iconID == g_builtSlabSpriteID || (g_landscapeSpriteID <= iconID && iconID <= g_bloomSpriteID + 1)))
+			continue;
+
+		for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
+			al_unmap_rgb(al_get_pixel(membmp, coord->sx + i % TILE_SIZE, coord->sy + i / TILE_SIZE),
+					&rgb[i][0], &rgb[i][1], &rgb[i][2]);
+		}
+
+		Terrain_SetIcon(iconID, rgb[0]);
+	}
+
+	al_unlock_bitmap(membmp);
+	Terrain_ReadIcons();
+}
+
+/* Landing pads, in pixels within the building: they are flat, throw no shadow, and are solid. */
+static const struct { enum IconMapEntries group; int x, y, w, h; } s_pads[] = {
+	{ ICM_ICONGROUP_SPICE_REFINERY, 32, 0, 16, 32 },
+	{ ICM_ICONGROUP_STARPORT_FACILITY, 0, 16, 32, 32 },
+	{ ICM_ICONGROUP_HI_TECH_FACTORY, 25, 0, 23, 11 },
+	{ ICM_ICONGROUP_HI_TECH_FACTORY, 35, 11, 13, 10 },
+};
+
+static bool
+VideoA5_IsPad(enum IconMapEntries group, int x, int y)
+{
+	for (unsigned int i = 0; i < lengthof(s_pads); i++) {
+		if (s_pads[i].group == group
+				&& s_pads[i].x <= x && x < s_pads[i].x + s_pads[i].w
+				&& s_pads[i].y <= y && y < s_pads[i].y + s_pads[i].h)
+			return true;
+	}
+
+	return false;
+}
+
+/* Parts of buildings, in pixels, that have the colours of the floor but are not floor. */
+static const struct { enum IconMapEntries group; int x, y, w, h; } s_solid[] = {
+	{ ICM_ICONGROUP_WOR_TROOPER_FACILITY, 11, 16, 1, 4 },       /* The flagpole. */
+	{ ICM_ICONGROUP_WOR_TROOPER_FACILITY, 19, 17, 13, 12 },     /* The dome. */
+	{ ICM_ICONGROUP_RADAR_OUTPOST, 3, 3, 27, 18 },              /* The roof and the sides. */
+	{ ICM_ICONGROUP_RADAR_OUTPOST, 6, 21, 21, 10 },             /* The front. */
+	{ ICM_ICONGROUP_INFANTRY_BARRACKS, 1, 0, 12, 14 },          /* Three houses, with their fronts. */
+	{ ICM_ICONGROUP_INFANTRY_BARRACKS, 6, 14, 7, 1 },
+	{ ICM_ICONGROUP_INFANTRY_BARRACKS, 1, 15, 12, 14 },
+	{ ICM_ICONGROUP_INFANTRY_BARRACKS, 6, 29, 7, 2 },
+	{ ICM_ICONGROUP_INFANTRY_BARRACKS, 21, 5, 10, 5 },
+	{ ICM_ICONGROUP_INFANTRY_BARRACKS, 17, 10, 14, 12 },
+	{ ICM_ICONGROUP_LIGHT_VEHICLE_FACTORY, 2, 6, 6, 4 },        /* A door, the vehicle, and the exit. */
+	{ ICM_ICONGROUP_LIGHT_VEHICLE_FACTORY, 8, 8, 5, 10 },
+	{ ICM_ICONGROUP_LIGHT_VEHICLE_FACTORY, 5, 11, 11, 7 },      /* The wheels of the vehicle. */
+	{ ICM_ICONGROUP_LIGHT_VEHICLE_FACTORY, 22, 18, 10, 12 },
+	{ ICM_ICONGROUP_HEAVY_VEHICLE_FACTORY, 33, 10, 8, 9 },      /* The vehicle. */
+	{ ICM_ICONGROUP_BASE_DEFENSE_TURRET, 3, 3, 10, 10 },        /* The pedestals. */
+	{ ICM_ICONGROUP_BASE_ROCKET_TURRET, 3, 3, 10, 10 },
+};
+
+static bool
+VideoA5_IsSolid(enum IconMapEntries group, int x, int y)
+{
+	for (unsigned int i = 0; i < lengthof(s_solid); i++) {
+		if (s_solid[i].group == group
+				&& s_solid[i].x <= x && x < s_solid[i].x + s_solid[i].w
+				&& s_solid[i].y <= y && y < s_solid[i].y + s_solid[i].h)
+			return true;
+	}
+
+	return VideoA5_IsPad(group, x, y);
+}
+
+/* Take the floor out of one picture of a building.  The floor is olive grey, with dark patches for
+ * the shadows of what stands on it, which stay as shadows; the construction yard has gravel.
+ * rim: which sides (left, up, right, down) are the outside of the building, where the floor has a lit
+ * or dark line along it.  tx, ty: which tile of the building it is.  finished: it is not being built.
+ */
+static void
+VideoA5_OpenIcon(ALLEGRO_LOCKED_REGION *reg, const IconCoord *coord, enum StructureType type, int tx, int ty, const bool rim[4], bool finished)
+{
+	enum { NOT_FLOOR, FLOOR, DARK_FLOOR };
+	const enum IconMapEntries group = g_table_structureInfo_original[type].iconGroup;
+	const bool gravel = (type == STRUCTURE_CONSTRUCTION_YARD);
+	unsigned char kind[TILE_SIZE][TILE_SIZE];
+	bool seen[TILE_SIZE][TILE_SIZE] = { { false } };
+
+	for (int y = 0; y < TILE_SIZE; y++) {
+		for (int x = 0; x < TILE_SIZE; x++) {
+			const unsigned char *c = (unsigned char *)reg->data + reg->pitch * (coord->sy + y) + 4 * (coord->sx + x);
+			const bool outside = (rim[0] && x == 0) || (rim[1] && y == 0) || (rim[2] && x == TILE_SIZE - 1) || (rim[3] && y == TILE_SIZE - 1);
+			bool olive = (abs(c[0] - c[1]) <= 4 && c[2] + 8 <= c[0] && c[0] <= 150);
+			const bool fleck = (gravel && c[2] < 24 && c[0] > c[1] + 16 && c[0] < 140);
+
+			/* The walls of the palace have the other shades of the floor. */
+			if (finished && type == STRUCTURE_PALACE && !outside && c[0] != 101)
+				olive = false;
+
+			if (finished && VideoA5_IsSolid(group, TILE_SIZE * tx + x, TILE_SIZE * ty + y))
+				olive = false;
+
+			/* The front of a wall, which has a black line under it. */
+			if (type == STRUCTURE_WALL && 8 <= y && y < 13) {
+				const unsigned char *below = (unsigned char *)reg->data + reg->pitch * (coord->sy + 13) + 4 * (coord->sx + x);
+
+				if (below[3] != 0 && below[0] < 16)
+					olive = false;
+			}
+
+			kind[y][x] = (c[3] == 0 || !(olive || fleck)) ? NOT_FLOOR : (olive && c[0] < 80 && !outside) ? DARK_FLOOR : FLOOR;
+		}
+	}
+
+	for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
+		int patch[TILE_SIZE * TILE_SIZE];
+		int num = 0;
+		bool edge = false;
+
+		if (seen[i / TILE_SIZE][i % TILE_SIZE] || kind[i / TILE_SIZE][i % TILE_SIZE] == NOT_FLOOR)
+			continue;
+
+		patch[num++] = i;
+		seen[i / TILE_SIZE][i % TILE_SIZE] = true;
+
+		for (int j = 0; j < num; j++) {
+			static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
+
+			for (int d = 0; d < 4; d++) {
+				const int x = patch[j] % TILE_SIZE + dx[d], y = patch[j] / TILE_SIZE + dy[d];
+
+				if (x < 0 || y < 0 || x >= TILE_SIZE || y >= TILE_SIZE) {
+					edge = true;
+				} else if (!seen[y][x] && kind[y][x] != NOT_FLOOR) {
+					seen[y][x] = true;
+					patch[num++] = y * TILE_SIZE + x;
+				}
+			}
+		}
+
+		/* Specks of the colour are part of the building. */
+		if (num < 4 && !edge && !gravel)
+			continue;
+
+		for (int j = 0; j < num; j++) {
+			const int x = patch[j] % TILE_SIZE, y = patch[j] / TILE_SIZE;
+			unsigned char *c = (unsigned char *)reg->data + reg->pitch * (coord->sy + y) + 4 * (coord->sx + x);
+			int dark = 0, all = 0;
+
+			for (int v = max(0, y - 1); v <= min(TILE_SIZE - 1, y + 1); v++) {
+				for (int u = max(0, x - 1); u <= min(TILE_SIZE - 1, x + 1); u++) {
+					dark += (kind[v][u] == DARK_FLOOR);
+					all++;
+				}
+			}
+
+			c[3] = (kind[y][x] == DARK_FLOOR && 2 * dark >= all) ? 255 - 255 * c[0] / 105 : 0;
+			c[0] = c[1] = c[2] = 0;
+		}
+	}
+}
+
+static void
+VideoA5_OpenBuildingIcons(ALLEGRO_BITMAP *membmp)
+{
+	ALLEGRO_LOCKED_REGION *reg = al_lock_bitmap(membmp, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_READWRITE);
+	if (reg == NULL)
+		return;
+
+	memset(s_icon_open, 0, sizeof(s_icon_open));
+
+	for (enum StructureType s = STRUCTURE_PALACE; s < STRUCTURE_MAX; s++) {
+		const enum IconMapEntries group = g_table_structureInfo_original[s].iconGroup;
+		const XYSize *size = &g_table_structure_layoutSize[g_table_structureInfo_original[s].layout];
+
+		if (Structure_IsSlab(s))
+			continue;
+
+		for (int i = 0; i < VideoA5_NumIconsInGroup(group); i++) {
+			const uint16 iconID = g_iconMap[g_iconMap[group] + i];
+
+			/* First it is being built, then it is rubble, which is see-through already. */
+			const int frame = i / (size->width * size->height);
+
+			if (s == STRUCTURE_WALL ? i == 0 : frame == 1)
+				continue;
+
+			if (s_icon_open[iconID] || (g_landscapeSpriteID <= iconID && iconID <= g_bloomSpriteID + 1))
+				continue;
+
+			s_icon_open[iconID] = true;
+
+			const int tx = i % size->width, ty = i / size->width % size->height;
+			const bool wall = (s == STRUCTURE_WALL);
+			const bool finished = (frame > 1 || s == STRUCTURE_TURRET || s == STRUCTURE_ROCKET_TURRET);
+			const bool rim[4] = { !wall && tx == 0, !wall && ty == 0, !wall && tx == size->width - 1, !wall && ty == size->height - 1 };
+
+			for (enum HouseType houseID = HOUSE_HARKONNEN; houseID < HOUSE_NEUTRAL; houseID++) {
+				const IconCoord *coord = &s_icon[iconID][houseID];
+
+				/* Without house colours, they all share one. */
+				if (houseID != HOUSE_HARKONNEN && coord->sx == s_icon[iconID][HOUSE_HARKONNEN].sx && coord->sy == s_icon[iconID][HOUSE_HARKONNEN].sy)
+					break;
+
+				VideoA5_OpenIcon(reg, coord, s, tx, ty, rim, finished);
+			}
+		}
+	}
+
+	al_unlock_bitmap(membmp);
+}
+
 static void
 VideoA5_InitIcons(unsigned char *buf)
 {
@@ -2606,8 +3036,16 @@ VideoA5_InitIcons(unsigned char *buf)
 	icon_texture48 = VideoA5_InitExternalTiles("icons48.map", "icons48.png", 48);
 #endif
 
+	icon_texture_open = al_clone_bitmap(icon_texture);
+	if (icon_texture_open != NULL) {
+		VideoA5_OpenBuildingIcons(icon_texture_open);
+		VideoA5_DrawIconPadding(icon_texture_open, connect);
+	}
+
 	/* Connect neighbours for interpolation. */
 	VideoA5_DrawIconPadding(icon_texture, connect);
+
+	VideoA5_ReadGroundIcons(icon_texture);
 
 #if OUTPUT_TEXTURES
 	if (icon_texture != NULL) al_save_bitmap("icons16.png", icon_texture);
@@ -2621,6 +3059,8 @@ VideoA5_InitIcons(unsigned char *buf)
 	al_set_new_bitmap_flags(bitmap_flags & ~ALLEGRO_NO_PRESERVE_TEXTURE);
 
 	icon_texture = VideoA5_ConvertToVideoBitmap(icon_texture);
+	if (icon_texture_open != NULL)
+		icon_texture_open = VideoA5_ConvertToVideoBitmap(icon_texture_open);
 	assert(icon_texture != NULL);
 
 	if (icon_texture32 != NULL)
@@ -2675,6 +3115,31 @@ VideoA5_DrawIcon(uint16 iconID, enum HouseType houseID, int x, int y)
 			al_draw_tinted_bitmap_region(icon_texture, paltoRGB[WINDTRAP_COLOUR],
 					overlay->sx, overlay->sy, TILE_SIZE, TILE_SIZE, x, y, 0);
 		}
+	}
+}
+
+/* Is there a picture of this icon without its floor? */
+bool
+VideoA5_IconIsOpen(uint16 iconID)
+{
+	return icon_texture_open != NULL && iconID < ICONID_MAX && s_icon_open[iconID];
+}
+
+/* A part of a building without its floor, so that what is under it shows. */
+void
+VideoA5_DrawOpenIcon(uint16 iconID, enum HouseType houseID, int x, int y)
+{
+	const IconCoord *coord = &s_icon[iconID][houseID];
+	const int windtrap = iconID - g_iconMap[g_iconMap[ICM_ICONGROUP_WINDTRAP_POWER] + 8];
+
+	al_draw_bitmap_region(icon_texture_open, coord->sx, coord->sy, TILE_SIZE, TILE_SIZE, x, y, 0);
+
+	/* Windtraps need special overlay. */
+	if (0 <= windtrap && iconID <= g_iconMap[g_iconMap[ICM_ICONGROUP_WINDTRAP_POWER] + 15]) {
+		const IconCoord *overlay = &s_icon[ICONID_MAX - windtrap - 1][HOUSE_HARKONNEN];
+
+		al_draw_tinted_bitmap_region(icon_texture, paltoRGB[WINDTRAP_COLOUR],
+				overlay->sx, overlay->sy, TILE_SIZE, TILE_SIZE, x, y, 0);
 	}
 }
 
@@ -3423,6 +3888,461 @@ VideoA5_InitWSA(unsigned char *buf)
 	WSA_Unload(wsa);
 }
 
+/* The large pictures of the structures and units, as the mentat shows them. */
+
+enum {
+	PREVIEW_MAX     = STRUCTURE_MAX + UNIT_MAX + 3,
+	PREVIEW_WIDTH   = 184,
+	PREVIEW_HEIGHT  = 112
+};
+
+static struct {
+	const char *name;
+	ALLEGRO_BITMAP *bmp;
+	ALLEGRO_BITMAP *hires;      /* The same without its edge, in more detail, or NULL. */
+} s_preview[PREVIEW_MAX];
+static int s_preview_count;
+
+/* The repainted film of a house: its crest beside its turning planet. */
+static struct {
+	char name[16];
+	ALLEGRO_BITMAP *sky;
+	ALLEGRO_BITMAP *crest;
+	ALLEGRO_BITMAP *map;        /* The planet's surface: one and a half times around, pole to pole. */
+} s_houseFilm;
+
+static void
+VideoA5_UninitPreviews(void)
+{
+	for (int i = 0; i < s_preview_count; i++) {
+		al_destroy_bitmap(s_preview[i].bmp);
+		al_destroy_bitmap(s_preview[i].hires);
+	}
+
+	s_preview_count = 0;
+
+	al_destroy_bitmap(s_houseFilm.sky);
+	al_destroy_bitmap(s_houseFilm.crest);
+	al_destroy_bitmap(s_houseFilm.map);
+	memset(&s_houseFilm, 0, sizeof(s_houseFilm));
+}
+
+/* gfx/hires/preview/<name>.jpg, for "ltank.wsa" ltank.jpg. */
+static ALLEGRO_BITMAP *
+VideoA5_LoadHiresPreview(const char *name)
+{
+	char base[16];
+	char path[PATH_MAX];
+
+	snprintf(base, sizeof(base), "%.*s", (int)strcspn(name, "."), name);
+
+	for (char *c = base; *c != '\0'; c++)
+		*c = tolower((unsigned char)*c);
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+	snprintf(path, sizeof(path), "%s/gfx/hires/preview/%s.jpg", g_dune_data_dir, base);
+#pragma GCC diagnostic pop
+
+	if (!al_filename_exists(path))
+		return NULL;
+
+	al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR | ALLEGRO_MIPMAP);
+	return al_load_bitmap(path);
+}
+
+static void
+VideoA5_LoadPreview(const char *name, unsigned char *buf)
+{
+	if (name == NULL || !File_Exists_Ex(SEARCHDIR_CAMPAIGN_DIR, name))
+		return;
+
+	for (int i = 0; i < s_preview_count; i++) {
+		if (strcasecmp(s_preview[i].name, name) == 0)
+			return;
+	}
+
+	void *wsa = WSA_LoadFile(name, GFX_Screen_Get_ByIndex(SCREEN_2), GFX_Screen_GetSize_ByIndex(SCREEN_2), false);
+	if (wsa == NULL)
+		return;
+
+	if (WSA_DisplayFrame(wsa, 0, 0, 0, SCREEN_0)) {
+		VideoA5_SetBitmapFlags(ALLEGRO_MEMORY_BITMAP);
+		ALLEGRO_BITMAP *mem = al_create_bitmap(PREVIEW_WIDTH, PREVIEW_HEIGHT);
+		VideoA5_CopyBitmap(SCREEN_WIDTH, buf, mem, BLACK_COLOUR_0);
+
+		/* They are drawn at any size, so smoothly. */
+		al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR);
+		ALLEGRO_BITMAP *bmp = al_clone_bitmap(mem);
+		al_destroy_bitmap(mem);
+
+		if (bmp != NULL) {
+			s_preview[s_preview_count].name = name;
+			s_preview[s_preview_count].bmp = bmp;
+			s_preview[s_preview_count].hires = VideoA5_LoadHiresPreview(name);
+			s_preview_count++;
+		}
+	}
+
+	WSA_Unload(wsa);
+}
+
+static void
+VideoA5_InitPreviews(unsigned char *buf)
+{
+	const int flags = al_get_new_bitmap_flags();
+
+	VideoA5_UninitPreviews();
+
+	for (int i = 0; i < STRUCTURE_MAX; i++)
+		VideoA5_LoadPreview(g_table_structureInfo[i].o.wsa, buf);
+
+	for (int i = 0; i < UNIT_MAX; i++)
+		VideoA5_LoadPreview(g_table_unitInfo[i].o.wsa, buf);
+
+	VideoA5_LoadPreview("fremen.wsa", buf);
+	VideoA5_LoadPreview("worm.wsa", buf);
+	VideoA5_LoadPreview("sardukar.wsa", buf);
+
+	al_set_new_bitmap_flags(flags);
+}
+
+/* The part of a picture to keep when it does not fit: 0 is its left or top, 1 its right or bottom. */
+static void
+VideoA5_GetPreviewFocus(const char *name, float *fx, float *fy)
+{
+	static const struct {
+		const char *name;
+		float fx, fy;
+	} focus[] = {
+		{ "orni.wsa",     1.0f, 0.8f },
+		{ "carryall.wsa", 0.8f, 0.2f },
+		{ "infantry.wsa", 0.3f, 0.2f },
+		{ "hyinfy.wsa",   0.5f, 0.1f },
+		{ "fremen.wsa",   0.0f, 0.2f },
+		{ "saboture.wsa", 0.4f, 0.1f },
+		{ "gold-bb.wsa",  0.5f, 0.2f },
+		{ "turret.wsa",   0.5f, 0.0f },
+		{ "rturret.wsa",  0.5f, 0.0f },
+		{ "palace.wsa",   0.4f, 0.3f },
+		{ "headqrts.wsa", 0.4f, 0.3f },
+		{ "wor.wsa",      0.5f, 0.6f },
+	};
+
+	*fx = 0.5f;
+	*fy = 0.5f;
+
+	for (unsigned int i = 0; i < lengthof(focus); i++) {
+		if (strcasecmp(focus[i].name, name) == 0) {
+			*fx = focus[i].fx;
+			*fy = focus[i].fy;
+			return;
+		}
+	}
+}
+
+/* The size of the pictures, without the black edge that some of them have. */
+int
+VideoA5_PreviewWidth(void)
+{
+	return PREVIEW_WIDTH - 4;
+}
+
+int
+VideoA5_PreviewHeight(void)
+{
+	return PREVIEW_HEIGHT - 4;
+}
+
+/* Fill a rectangle with a picture, cutting off what does not fit.
+ * @return False if there is no such picture.
+ */
+bool
+VideoA5_DrawPreview(const char *name, float x, float y, float w, float h, float brightness)
+{
+	for (int i = 0; name != NULL && i < s_preview_count; i++) {
+		if (strcasecmp(s_preview[i].name, name) != 0)
+			continue;
+
+		/* Without the black edge that some of them have. */
+		const float maxw = PREVIEW_WIDTH - 4.0f;
+		const float maxh = PREVIEW_HEIGHT - 4.0f;
+		const float zoom = min(maxw / w, maxh / h);
+		const float sw = zoom * w;
+		const float sh = zoom * h;
+
+		float fx, fy;
+		VideoA5_GetPreviewFocus(name, &fx, &fy);
+
+		const ALLEGRO_COLOR tint = al_map_rgb_f(brightness, brightness, brightness);
+		ALLEGRO_BITMAP *hires = s_preview[i].hires;
+
+		if (hires != NULL) {
+			const float zx = al_get_bitmap_width(hires) / maxw;
+			const float zy = al_get_bitmap_height(hires) / maxh;
+
+			al_draw_tinted_scaled_bitmap(hires, tint,
+					zx * fx * (maxw - sw), zy * fy * (maxh - sh), zx * sw, zy * sh, x, y, w, h, 0);
+		} else {
+			al_draw_tinted_scaled_bitmap(s_preview[i].bmp, tint,
+					2.0f + fx * (maxw - sw), 2.0f + fy * (maxh - sh), sw, sh, x, y, w, h, 0);
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+/* gfx/hires/house/<name>_<part>, for "fartr.wsa" fartr_map.jpg. */
+static ALLEGRO_BITMAP *
+VideoA5_LoadHouseFilmPart(const char *name, const char *part)
+{
+	char base[16];
+	char path[PATH_MAX];
+
+	snprintf(base, sizeof(base), "%.*s", (int)strcspn(name, "."), name);
+	for (char *c = base; *c != '\0'; c++)
+		*c = tolower((unsigned char)*c);
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+	snprintf(path, sizeof(path), "%s/gfx/hires/house/%s_%s", g_dune_data_dir, base, part);
+#pragma GCC diagnostic pop
+
+	return al_filename_exists(path) ? al_load_bitmap(path) : NULL;
+}
+
+/* A globe seen from the front, with a glow around it.  turn is 0 to 1. */
+static void
+VideoA5_DrawPlanet(ALLEGRO_BITMAP *map, float cx, float cy, float rx, float ry, float turn, ALLEGRO_COLOR glow)
+{
+	enum { COLS = 48, ROWS = 32, RING = 96 };
+	static ALLEGRO_VERTEX v[(COLS + 1) * (ROWS + 1)];
+	static int idx[COLS * ROWS * 6];
+	ALLEGRO_VERTEX ring[2 * (RING + 1)];
+
+	const float map_w = al_get_bitmap_width(map) / 1.5f;
+	const float map_h = al_get_bitmap_height(map);
+	int num = 0;
+
+	for (int j = 0; j <= ROWS; j++) {
+		const float lat = ALLEGRO_PI * (0.5f - (float)j / ROWS);
+
+		for (int i = 0; i <= COLS; i++) {
+			const float lon = ALLEGRO_PI * ((float)i / COLS - 0.5f);
+			const float nx = sinf(lon) * cosf(lat);
+			const float ny = -sinf(lat);
+			const float nz = cosf(lon) * cosf(lat);
+
+			/* The light comes from the upper left. */
+			const float light = clamp(0.0f, 0.62f - 0.42f * nx - 0.32f * ny + 0.45f * nz, 1.0f);
+
+			v[j * (COLS + 1) + i] = (ALLEGRO_VERTEX){
+				.x = cx + rx * nx, .y = cy + ry * ny, .z = 0.0f,
+				.u = map_w * (turn + 0.5f * i / COLS), .v = clamp(0.5f, map_h * j / ROWS, map_h - 0.5f),
+				.color = al_map_rgb_f(light, light, light)
+			};
+
+			if (i < COLS && j < ROWS) {
+				const int k = j * (COLS + 1) + i;
+				const int quad[6] = { k, k + 1, k + COLS + 1, k + 1, k + COLS + 2, k + COLS + 1 };
+
+				memcpy(&idx[num], quad, sizeof(quad));
+				num += 6;
+			}
+		}
+	}
+
+	al_draw_indexed_prim(v, NULL, map, idx, num, ALLEGRO_PRIM_TRIANGLE_LIST);
+
+	/* Inwards from the edge the glow is the thin air, outwards it fades into space. */
+	const float radius[3] = { 0.86f, 1.0f, 1.09f };
+	const float alpha[3] = { 0.0f, 0.75f, 0.0f };
+
+	for (int band = 0; band < 2; band++) {
+		for (int i = 0; i <= RING; i++) {
+			const float a = 2.0f * ALLEGRO_PI * i / RING;
+
+			for (int k = 0; k < 2; k++) {
+				const float al = alpha[band + k];
+
+				ring[2 * i + k] = (ALLEGRO_VERTEX){
+					.x = cx + rx * radius[band + k] * cosf(a), .y = cy + ry * radius[band + k] * sinf(a), .z = 0.0f,
+					.color = al_map_rgba_f(al * glow.r, al * glow.g, al * glow.b, al)
+				};
+			}
+		}
+
+		al_draw_prim(ring, NULL, NULL, 0, 2 * (RING + 1), ALLEGRO_PRIM_TRIANGLE_STRIP);
+	}
+}
+
+/* The crest of a house beside its planet, laid out for the given rectangle.
+ * @return False if it is not the film of a house, or if that has not been repainted.
+ */
+static bool
+VideoA5_DrawHouseFilm(const char *name, float x, float y, float w, float h)
+{
+	static const struct {
+		const char *name;
+		unsigned char r, g, b;      /* The glow of the planet. */
+	} houses[] = {
+		{ "FARTR.WSA",  0x70, 0xB0, 0xFF },
+		{ "FHARK.WSA",  0x90, 0x08, 0x04 },
+		{ "FORDOS.WSA", 0x60, 0xB0, 0xFF },
+	};
+	const int turn_ticks = 12 * 60;
+
+	unsigned int house = 0;
+	while (house < lengthof(houses) && strcasecmp(houses[house].name, name) != 0)
+		house++;
+
+	if (house >= lengthof(houses))
+		return false;
+
+	if (strcasecmp(s_houseFilm.name, name) != 0) {
+		const int flags = al_get_new_bitmap_flags();
+
+		al_destroy_bitmap(s_houseFilm.sky);
+		al_destroy_bitmap(s_houseFilm.crest);
+		al_destroy_bitmap(s_houseFilm.map);
+
+		al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR | ALLEGRO_MIPMAP);
+		snprintf(s_houseFilm.name, sizeof(s_houseFilm.name), "%s", name);
+		s_houseFilm.sky = VideoA5_LoadHouseFilmPart(name, "sky.jpg");
+		s_houseFilm.crest = VideoA5_LoadHouseFilmPart(name, "crest.png");
+		s_houseFilm.map = VideoA5_LoadHouseFilmPart(name, "map.jpg");
+		al_set_new_bitmap_flags(flags);
+	}
+
+	if (s_houseFilm.sky == NULL || s_houseFilm.crest == NULL || s_houseFilm.map == NULL)
+		return false;
+
+	/* Pixels of the 320x200 screen are a fifth higher than wide. */
+	const float sky_w = al_get_bitmap_width(s_houseFilm.sky);
+	const float sky_h = al_get_bitmap_height(s_houseFilm.sky);
+	const float zoom = min(sky_w / w, sky_h / (1.2f * h));
+	const float sw = zoom * w;
+	const float sh = zoom * 1.2f * h;
+	al_draw_scaled_bitmap(s_houseFilm.sky, (sky_w - sw) / 2, (sky_h - sh) / 2, sw, sh, x, y, w, h, 0);
+
+	/* The crests are cut from the picture of the house selection, at 8 pixels for one. */
+	const float scale = min(w / PREVIEW_WIDTH, 1.2f * h / PREVIEW_HEIGHT);
+	const float crest_w = scale * al_get_bitmap_width(s_houseFilm.crest) / 8.0f;
+	const float crest_h = scale * al_get_bitmap_height(s_houseFilm.crest) / 8.0f;
+	const float cy = y + 0.53f * h;
+	al_draw_scaled_bitmap(s_houseFilm.crest, 0, 0, al_get_bitmap_width(s_houseFilm.crest), al_get_bitmap_height(s_houseFilm.crest),
+			x + 0.26f * w - crest_w / 2, cy - crest_h / 2, crest_w, crest_h, 0);
+
+	const float rx = 37.0f * scale;
+	const float turn = (float)(Timer_GetTicks() % turn_ticks) / turn_ticks;
+	VideoA5_DrawPlanet(s_houseFilm.map, x + 0.74f * w, cy, rx, rx / 1.2f, turn,
+			al_map_rgb(houses[house].r, houses[house].g, houses[house].b));
+
+	return true;
+}
+
+/* Whether this is the repainted film of a house that was drawn last. */
+bool
+VideoA5_IsHouseFilm(const char *name)
+{
+	return s_houseFilm.map != NULL && strcasecmp(s_houseFilm.name, name) == 0;
+}
+
+/* The same, but only if the picture has been repainted. */
+bool
+VideoA5_DrawHiresPreview(const char *name, float x, float y, float w, float h)
+{
+	if (VideoA5_DrawHouseFilm(name, x, y, w, h))
+		return true;
+
+	for (int i = 0; i < s_preview_count; i++) {
+		if (strcasecmp(s_preview[i].name, name) == 0)
+			return (s_preview[i].hires != NULL) && VideoA5_DrawPreview(name, x, y, w, h, 1.0f);
+	}
+
+	return false;
+}
+
+/* The picture that belongs to one of the small icons, or else that icon. */
+void
+VideoA5_DrawShapePreview(enum ShapeID shapeID, float x, float y, float w, float h)
+{
+	const char *name = NULL;
+
+	switch (shapeID) {
+		case SHAPE_FREMEN:
+		case SHAPE_FREMEN_SQUAD:
+			name = "fremen.wsa";
+			break;
+
+		case SHAPE_SARDAUKAR:
+			name = g_table_unitInfo[UNIT_TROOPERS].o.wsa;
+			break;
+
+		case SHAPE_DEATH_HAND:
+			name = g_table_unitInfo[UNIT_MISSILE_HOUSE].o.wsa;
+			break;
+
+		case SHAPE_SANDWORM:
+			name = "worm.wsa";
+			break;
+
+		default:
+			for (int i = 0; i < STRUCTURE_MAX && name == NULL; i++) {
+				if (g_table_structureInfo[i].o.spriteID == shapeID)
+					name = g_table_structureInfo[i].o.wsa;
+			}
+
+			for (int i = 0; i < UNIT_MAX && name == NULL; i++) {
+				if (g_table_unitInfo[i].o.spriteID == shapeID)
+					name = g_table_unitInfo[i].o.wsa;
+			}
+			break;
+	}
+
+	if (!VideoA5_DrawPreview(name, x, y, w, h, 1.0f)) {
+		/* The icons are 32x24: keep that shape. */
+		const float iw = min(w, h * 32.0f / 24.0f);
+
+		Prim_FillRect_RGBA(x, y, x + w, y + h, 0x20, 0x20, 0x18, 0xFF);
+		Shape_DrawScale(shapeID, x + (w - iw) / 2, y, iw, h, 0, 0);
+	}
+}
+
+/* A box like the one of the credits, for fewer digits. */
+void
+VideoA5_DrawCreditsBox(int x, int cells)
+{
+	const struct CPSSpecialCoord *coord = &cps_special_coord[CPS_MENUBAR_RIGHT];
+	const int sx = coord->tx + 256 - coord->cx;
+	const int w = 3 + 10 * cells;
+
+	al_draw_bitmap_region(interface_texture, sx, coord->ty + 1, w, 15, x, 1, 0);
+	al_draw_bitmap_region(interface_texture, coord->tx + coord->w - 2, coord->ty + 1, 2, 15, x + w - 1, 1, 0);
+}
+
+/* Until VideoA5_EndScaled, (0, 0) is at (x, y) and everything is drawn at another scale. */
+static ALLEGRO_TRANSFORM s_unscaled;
+
+void
+VideoA5_BeginScaled(float x, float y, float scale)
+{
+	ALLEGRO_TRANSFORM trans;
+
+	al_copy_transform(&s_unscaled, al_get_current_transform());
+	al_build_transform(&trans, x, y, scale, scale, 0.0f);
+	al_compose_transform(&trans, &s_unscaled);
+	al_use_transform(&trans);
+}
+
+void
+VideoA5_EndScaled(void)
+{
+	al_use_transform(&s_unscaled);
+}
+
 bool
 VideoA5_DrawWSA(void *wsa, int frame, int sx, int sy, int dx, int dy, int w, int h)
 {
@@ -3439,6 +4359,33 @@ VideoA5_DrawWSA(void *wsa, int frame, int sx, int sy, int dx, int dy, int w, int
 
 	VideoA5_CopyBitmap(SCREEN_WIDTH, &buf[SCREEN_WIDTH * sy + sx], scratch, BLACK_COLOUR_0);
 	al_draw_bitmap(scratch, dx, dy, 0);
+
+	return true;
+}
+
+/* Fill a dw x dh rectangle with a w x h film, cutting off what does not fit.  The white line
+ * that many films have around them is left out, unless the size is the same.
+ */
+bool
+VideoA5_DrawWSAWide(void *wsa, int frame, int w, int h, int dx, int dy, int dw, int dh)
+{
+	if (dw == w && dh == h)
+		return VideoA5_DrawWSA(wsa, frame, 0, 0, dx, dy, w, h);
+
+	VideoA5_ResizeScratchBitmap(w, h);
+	if (scratch == NULL)
+		return false;
+
+	if (!WSA_DisplayFrame(wsa, frame, 0, 0, SCREEN_0))
+		return false;
+
+	const float border = 2.0f;
+	const float zoom = min((w - 2 * border) / dw, (h - 2 * border) / dh);
+	const float cols = zoom * dw;
+	const float rows = zoom * dh;
+
+	VideoA5_CopyBitmap(SCREEN_WIDTH, GFX_Screen_Get_ByIndex(SCREEN_0), scratch, BLACK_COLOUR_0);
+	al_draw_scaled_bitmap(scratch, (w - cols) / 2, (h - rows) / 2, cols, rows, dx, dy, dw, dh, 0);
 
 	return true;
 }
@@ -3702,6 +4649,64 @@ Video_InitMentatSprites(bool use_benepal)
 	Widget_SetCurrentWidget(old_widget);
 }
 
+/* The shapes of the buildings, for their shadows, from their pictures in Atreides blue. */
+static void
+VideoA5_InitRelief(unsigned char *buf)
+{
+	static const struct { enum IconMapEntries group; int w, h; } buildings[] = {
+		{ ICM_ICONGROUP_HOUSE_PALACE, 3, 3 },          { ICM_ICONGROUP_LIGHT_VEHICLE_FACTORY, 2, 2 },
+		{ ICM_ICONGROUP_HEAVY_VEHICLE_FACTORY, 3, 2 }, { ICM_ICONGROUP_HI_TECH_FACTORY, 3, 2 },
+		{ ICM_ICONGROUP_IX_RESEARCH, 2, 2 },           { ICM_ICONGROUP_WOR_TROOPER_FACILITY, 2, 2 },
+		{ ICM_ICONGROUP_CONSTRUCTION_YARD, 2, 2 },     { ICM_ICONGROUP_INFANTRY_BARRACKS, 2, 2 },
+		{ ICM_ICONGROUP_WINDTRAP_POWER, 2, 2 },        { ICM_ICONGROUP_STARPORT_FACILITY, 3, 3 },
+		{ ICM_ICONGROUP_SPICE_REFINERY, 3, 2 },        { ICM_ICONGROUP_VEHICLE_REPAIR_CENTRE, 3, 2 },
+		{ ICM_ICONGROUP_BASE_DEFENSE_TURRET, 1, 1 },   { ICM_ICONGROUP_BASE_ROCKET_TURRET, 1, 1 },
+		{ ICM_ICONGROUP_SPICE_STORAGE_SILO, 2, 2 },    { ICM_ICONGROUP_RADAR_OUTPOST, 2, 2 },
+	};
+	const int WINDOW_W = g_widgetProperties[WINDOWID_RENDER_TEXTURE].width;
+	const uint16 ground[2] = {
+		g_iconMap[g_iconMap[ICM_ICONGROUP_CONCRETE_SLAB] + 2],
+		g_landscapeSpriteID + 16   /* Gravel. */
+	};
+
+	Relief_InitBegin(paletteRGB);
+
+	for (int i = 0; i < 2; i++) {
+		memset(buf, 0, WINDOW_W * TILE_SIZE);
+		GFX_DrawSprite_(ground[i], 0, 0, HOUSE_ATREIDES);
+		Relief_InitGround(buf, WINDOW_W, TILE_SIZE, TILE_SIZE);
+		Relief_InitFlat(ground[i]);
+	}
+
+	const int landscape = VideoA5_NumIconsInGroup(ICM_ICONGROUP_LANDSCAPE);
+	for (int i = 0; i < landscape; i++)
+		Relief_InitFlat(g_iconMap[g_iconMap[ICM_ICONGROUP_LANDSCAPE] + i]);
+
+	for (unsigned int i = 0; i < lengthof(buildings); i++) {
+		const int w = buildings[i].w, h = buildings[i].h;
+		const uint16 *iconIDs = &g_iconMap[g_iconMap[buildings[i].group]];
+		const int states = VideoA5_NumIconsInGroup(buildings[i].group) / (w * h);
+
+		/* First as it is when finished, then being built and in ruins. */
+		for (int s = 0; s < states; s++) {
+			const uint16 *ids = &iconIDs[((s + 2) % states) * w * h];
+
+			memset(buf, 0, WINDOW_W * h * TILE_SIZE);
+			for (int t = 0; t < w * h; t++)
+				GFX_DrawSprite_(ids[t], t % w * TILE_SIZE, t / w * TILE_SIZE, HOUSE_ATREIDES);
+
+			for (unsigned int k = 0; k < lengthof(s_pads); k++) {
+				for (int y = s_pads[k].y; s_pads[k].group == buildings[i].group && y < s_pads[k].y + s_pads[k].h; y++)
+					memset(buf + WINDOW_W * y + s_pads[k].x, 0, s_pads[k].w);
+			}
+
+			Relief_InitBuilding(ids, w, h, buf, WINDOW_W);
+		}
+	}
+
+	Relief_InitEnd();
+}
+
 void
 VideoA5_InitSprites(void)
 {
@@ -3721,10 +4726,15 @@ VideoA5_InitSprites(void)
 	VideoA5_InitShapes(buf);
 	VideoA5_InitCursor(buf);
 
+	VideoA5_InitRelief(buf);
+
 	memset(buf, 0, WINDOW_W * WINDOW_H);
 	VideoA5_InitCPS();
 	memset(buf, 0, WINDOW_W * WINDOW_H);
 	VideoA5_InitWSA(buf);
+	memset(buf, 0, WINDOW_W * WINDOW_H);
+	VideoA5_InitPreviews(buf);
+	al_set_target_bitmap(interface_texture);
 	memset(buf, 0, WINDOW_W * WINDOW_H);
 	VideoA5_InitFonts(buf);
 

@@ -751,7 +751,8 @@ Campaign_ReadProfileIni(void)
 
 						if (count >= 8) {
 							if ((si != &g_table_structureInfo[STRUCTURE_SLAB_1x1]) &&
-							    (si != &g_table_structureInfo[STRUCTURE_SLAB_2x2])) {
+							    (si != &g_table_structureInfo[STRUCTURE_SLAB_2x2]) &&
+							    (si != &g_table_structureInfo[STRUCTURE_SLAB_3x2])) {
 								oi->sortPriority = sortPriority;
 							}
 						}

@@ -15,6 +15,7 @@
 
 #include "audio/audio.h"
 #include "daynight.h"
+#include "terrain.h"
 #include "sandstorm.h"
 #include "msglog.h"
 #include "tithe.h"
@@ -151,8 +152,8 @@ static const GameOption s_game_option[] = {
 	{ "graphics",   "floating_message_log", CONFIG_BOOL,        .d._bool = &g_floating_log },
 	{ "graphics",   "sardaukar_tithe",  CONFIG_BOOL,            .d._bool = &g_tithe },
 	{ "graphics",   "hardware_effects", CONFIG_BOOL,            .d._bool = &g_hardware_effects },
-	{ "graphics",   "show_fps",         CONFIG_BOOL,            .d._bool = &g_show_fps },
 	{ "graphics",   "hd_models",        CONFIG_INT_0_4,         .d._int = &g_hd_models },
+	{ "graphics",   "detailed_terrain", CONFIG_BOOL,            .d._bool = &g_detailed_terrain },
 
 	{ "controls",   "auto_scroll",              CONFIG_BOOL,    .d._bool = &g_gameConfig.autoScroll },
 	{ "controls",   "scroll_speed",             CONFIG_INT_1_16,.d._int = &g_gameConfig.scrollSpeed },

@@ -17,16 +17,19 @@
 
 #include "daynight.h"
 
+#include "common_a5.h"
 #include "enhancement.h"
 #include "fog.h"
 #include "explosion.h"
 #include "gui/widget.h"
 #include "house.h"
 #include "map.h"
+#include "newui/viewport.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
 #include "pool/pool_unit.h"
+#include "relief.h"
 #include "sandstorm.h"
 #include "structure.h"
 #include "table/widgetinfo.h"
@@ -216,24 +219,14 @@ DN_IsHidden(tile32 position)
 static bool
 DN_IsSolidStructure(enum StructureType type)
 {
-	return type != STRUCTURE_SLAB_1x1 && type != STRUCTURE_SLAB_2x2 && type != STRUCTURE_WALL;
+	return !Structure_SharesPoolElement(type);
 }
 
 /* A pixel-art ellipse, a row at a time. */
 static void
 DN_Ellipse(float cx, float cy, float rx, float ry, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
-	const int rows = (int)(ry * 2.0f + 0.5f);
-
-	for (int row = 0; row < rows; row++) {
-		const float dy = (row + 0.5f - ry) / ry;
-		const float half = rx * sqrtf(fmaxf(0.0f, 1.0f - dy * dy));
-
-		if (half < 0.5f)
-			continue;
-
-		Prim_FillRect_RGBA(floorf(cx - half), floorf(cy - ry) + row, floorf(cx + half), floorf(cy - ry) + row + 1, r, g, b, a);
-	}
+	Prim_FillEllipseRows_RGBA(cx, cy, rx, ry, r, g, b, a);
 }
 
 void
@@ -262,7 +255,7 @@ DayNight_DrawShadows(void)
 
 	PoolFindStruct find;
 
-	/* Buildings: their footprint swept along the shadow. */
+	/* Buildings: their shape swept along the shadow, or else their footprint. */
 	for (const Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_INVALID);
 			s != NULL;
 			s = Structure_FindNext(&find)) {
@@ -275,6 +268,15 @@ DayNight_DrawShadows(void)
 
 		const XYSize *size = &g_table_structure_layoutSize[g_table_structureInfo[s->o.type].layout];
 		const int tw = size->width, th = size->height;
+		uint16 iconIDs[9];
+
+		for (int i = 0; i < tw * th; i++)
+			iconIDs[i] = g_map[Tile_PackTile(s->o.position) + i % tw + MAP_SIZE_MAX * (i / tw)].groundSpriteID;
+
+		const float top = 6.0f + 3.5f * (float)((tw > th) ? tw : th);
+		if (Relief_DrawShadow(iconIDs, tw, th, x, y, sx * length * top, sy * length * top, alpha / 255.0f))
+			continue;
+
 		const float height = 2.0f + 1.5f * (float)((tw > th) ? tw : th);   /* Low, just a short shadow beside the building. */
 		const float dx = sx * length * height, dy = sy * length * height;
 		const int steps = (int)ceilf(fmaxf(fabsf(dx), fabsf(dy)));
@@ -300,7 +302,20 @@ DayNight_DrawShadows(void)
 
 		const XYSize *size = &g_table_structure_layoutSize[g_table_structureInfo[s->o.type].layout];
 
-		Prim_FillRect_RGBA(x, y, x + size->width * 16, y + size->height * 16, 0, 0, 0, 0);
+		for (int i = 0; i < size->width * size->height; i++) {
+			const int tx = i % size->width, ty = i / size->width;
+			const uint16 packed = Tile_PackTile(s->o.position) + tx + MAP_SIZE_MAX * ty;
+			const uint16 iconID = g_map[packed].groundSpriteID;
+
+			/* The ground that shows between the parts of a building is in the shadow too. */
+			if (Viewport_IsOpenBuilding(packed, iconID, true)) {
+				Prim_SetBlend(PRIM_BLEND_PUNCH);
+				VideoA5_DrawOpenIcon(iconID, s->o.houseID, x + 16 * tx, y + 16 * ty);
+				Prim_SetBlend(PRIM_BLEND_REPLACE);
+			} else {
+				Prim_FillRect_RGBA(x + 16 * tx, y + 16 * ty, x + 16 * tx + 16, y + 16 * ty + 16, 0, 0, 0, 0);
+			}
+		}
 	}
 
 	/* Units: a squashed shadow smeared along the sun's direction. */
@@ -657,46 +672,111 @@ DayNight_DrawDarkness(void)
 
 /*--------------------------------------------------------------*/
 
-#define BAR_W 32
 
-/* A sun or moon, and a bar for the whole day with a marker where we are now.
- * x, y is its top left corner in the top bar.
+/* The time of day, as a dial in the top right corner of the map.  Noon is at the
+ * top and midnight at the bottom, and the pointer goes round clockwise.
  */
-void
-DayNight_DrawIndicator(int x, int y)
-{
-	const float d = DayNight_Daylight();
-	const float p = DayNight_Phase();
 
-	if (d >= 0.5f) {
-		/* Sun. */
-		DN_Ellipse(x + 4.5f, y + 4.5f, 3.5f, 3.5f, 255, 214, 70, 255);
-		Prim_FillRect_RGBA(x + 4, y, x + 5, y + 1, 255, 170, 40, 255);
-		Prim_FillRect_RGBA(x + 4, y + 8, x + 5, y + 9, 255, 170, 40, 255);
-		Prim_FillRect_RGBA(x, y + 4, x + 1, y + 5, 255, 170, 40, 255);
-		Prim_FillRect_RGBA(x + 8, y + 4, x + 9, y + 5, 255, 170, 40, 255);
-	} else {
-		/* Moon, with a few craters. */
-		DN_Ellipse(x + 4.5f, y + 4.5f, 4.0f, 4.0f, 196, 206, 245, 255);
-		Prim_FillRect_RGBA(x + 3, y + 3, x + 4, y + 4, 140, 150, 200, 255);
-		Prim_FillRect_RGBA(x + 5, y + 5, x + 7, y + 6, 140, 150, 200, 255);
+static float
+DN_ClockRadius(void)
+{
+	return floorf(18.0f * g_screenDiv[SCREENDIV_SIDEBAR].scalex);
+}
+
+int
+DayNight_ClockWidth(void)
+{
+	return g_day_night ? (int)(2.0f * DN_ClockRadius() + 3.0f * g_screenDiv[SCREENDIV_SIDEBAR].scalex) : 0;
+}
+
+/* 0 is up, 0.25 is right. */
+static void
+DN_ClockPoint(float cx, float cy, float r, float turn, float *x, float *y)
+{
+	*x = cx + r * sinf(2.0f * PI_F * turn);
+	*y = cy - r * cosf(2.0f * PI_F * turn);
+}
+
+/* A line from the middle outwards, from r1 to r2. */
+static void
+DN_ClockMark(float cx, float cy, float r1, float r2, float turn, float width, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha)
+{
+	const float dx = 0.5f * width * cosf(2.0f * PI_F * turn);
+	const float dy = 0.5f * width * sinf(2.0f * PI_F * turn);
+	float x1, y1, x2, y2;
+
+	DN_ClockPoint(cx, cy, r1, turn, &x1, &y1);
+	DN_ClockPoint(cx, cy, r2, turn, &x2, &y2);
+	Prim_FillTriangle_RGBA(x1 - dx, y1 - dy, x1 + dx, y1 + dy, x2 + dx, y2 + dy, r, g, b, alpha);
+	Prim_FillTriangle_RGBA(x1 - dx, y1 - dy, x2 + dx, y2 + dy, x2 - dx, y2 - dy, r, g, b, alpha);
+}
+
+static void
+DN_ClockPointer(float cx, float cy, float r1, float r2, float turn, float width, unsigned char r, unsigned char g, unsigned char b)
+{
+	const float dx = 0.5f * width * cosf(2.0f * PI_F * turn);
+	const float dy = 0.5f * width * sinf(2.0f * PI_F * turn);
+	float x1, y1, x2, y2;
+
+	DN_ClockPoint(cx, cy, r1, turn, &x1, &y1);
+	DN_ClockPoint(cx, cy, r2, turn, &x2, &y2);
+	Prim_FillTriangle_RGBA(x1 - dx, y1 - dy, x1 + dx, y1 + dy, x2, y2, r, g, b, 255);
+}
+
+void
+DayNight_DrawClock(void)
+{
+	enum { SEGMENTS = 96 };
+
+	/* Noon is halfway through the day. */
+	const float noon = 0.5f * (PHASE_DAY_BEGIN + PHASE_DUSK_BEGIN);
+
+	if (!g_day_night)
+		return;
+
+	const enum ScreenDivID old_div = A5_SaveTransform();
+	const ScreenDiv *viewport = &g_screenDiv[SCREENDIV_VIEWPORT];
+	const ScreenDiv *sidebar = &g_screenDiv[SCREENDIV_SIDEBAR];
+	const float unit = sidebar->scalex;
+	const float rad = DN_ClockRadius();
+	const float cx = sidebar->x - rad - 1.5f * unit;
+	const float cy = viewport->y + rad + 1.5f * unit;
+	const float p = DayNight_Phase();
+	const float now = p - noon;
+
+	/* In pixels, so that it is round. */
+	A5_UseTransform(SCREENDIV_MAIN);
+
+	/* The rim, in the gold of the interface. */
+	Prim_FillCircle_RGBA(cx, cy, rad, 24, 14, 0, 230);
+	Prim_FillCircle_RGBA(cx, cy, rad - 0.5f * unit, 124, 80, 0, 255);
+	Prim_FillCircle_RGBA(cx, cy, rad - 1.0f * unit, 252, 208, 124, 255);
+	Prim_FillCircle_RGBA(cx, cy, rad - 1.5f * unit, 180, 124, 12, 255);
+	Prim_FillCircle_RGBA(cx, cy, rad - 3.0f * unit, 124, 80, 0, 255);
+	Prim_FillCircle_RGBA(cx, cy, rad - 3.5f * unit, 32, 20, 4, 255);
+
+	/* Day, dusk, night and dawn. */
+	const float outer = rad - 4.0f * unit;
+	const float inner = 5.0f * unit;
+	unsigned char colour[SEGMENTS][3];
+
+	for (int i = 0; i < SEGMENTS; i++) {
+		static const float day[3] = { 214, 178, 112 }, night[3] = { 34, 58, 122 }, twilight[3] = { 206, 98, 52 };
+		const float d = DN_DaylightAt(fmodf(noon + (i + 0.5f) / SEGMENTS, 1.0f));
+
+		for (int c = 0; c < 3; c++) {
+			colour[i][c] = (d >= 0.5f)
+				? twilight[c] + (day[c] - twilight[c]) * (d - 0.5f) * 2.0f
+				: night[c] + (twilight[c] - night[c]) * d * 2.0f;
+		}
 	}
 
-	/* The day: night, dawn, day, dusk, night, starting at the beginning of dawn. */
-	const int bx = x + 12, by = y + 3;
+	Prim_FillRing_RGB(cx, cy, inner, outer, colour, SEGMENTS);
 
-	Prim_FillRect_RGBA(bx - 1, by - 1, bx + BAR_W + 1, by + 5, 0, 0, 0, 255);
+	for (int i = 0; i < 12; i++) {
+		const bool quarter = (i % 3 == 0);
 
-	for (int i = 0; i < BAR_W; i++) {
-		const float pi = fmodf(PHASE_DAWN_BEGIN + (float)i / BAR_W, 1.0f);
-		const float di = DN_DaylightAt(pi);
-		unsigned char cr, cg, cb;
-
-		if (di >= 0.97f) { cr = 250; cg = 206; cb = 84; }
-		else if (di <= 0.03f) { cr = 22; cg = 28; cb = 84; }
-		else { cr = 226; cg = 112; cb = 58; }
-
-		Prim_FillRect_RGBA(bx + i, by, bx + i + 1, by + 4, cr, cg, cb, 255);
+		DN_ClockMark(cx, cy, outer - (quarter ? 3.5f : 2.0f) * unit, outer, i / 12.0f, quarter ? 0.75f * unit : 0.5f * unit, 32, 20, 4, 200);
 	}
 
 	/* Purple: when the Sardaukar come for the spice tax, over the next full day. */
@@ -706,20 +786,33 @@ DayNight_DrawIndicator(int x, int y)
 	const int pickups = Tithe_GetPickups(when, 4, cycle, &visiting);
 
 	for (int i = 0; i < pickups; i++) {
-		const float pt = p + (float)(when[i] - g_timerGame) / (float)cycle;
-		const int tx = bx + (int)(fmodf(pt - PHASE_DAWN_BEGIN + 2.0f, 1.0f) * BAR_W);
+		const float turn = now + (float)(when[i] - g_timerGame) / (float)cycle;
 
-		Prim_FillRect_RGBA(tx, by - 2, tx + 1, by + 6, 190, 70, 235, 255);
+		DN_ClockMark(cx, cy, outer - 4.0f * unit, rad - 0.5f * unit, turn, 2.0f * unit, 32, 8, 44, 255);
+		DN_ClockMark(cx, cy, outer - 3.5f * unit, rad - 1.0f * unit, turn, 1.0f * unit, 206, 92, 250, 255);
 	}
 
-	/* Where we are. */
-	float m = fmodf(p - PHASE_DAWN_BEGIN + 1.0f, 1.0f);
-	const int mx = bx + (int)(m * BAR_W);
-
-	/* The frigate is here now: a purple frame round the marker. */
+	/* The frigate is here now. */
 	if (visiting)
-		Prim_FillRect_RGBA(mx - 1, by - 3, mx + 3, by + 7, 190, 70, 235, 255);
+		Prim_Circle_RGBA(cx, cy, rad - 2.25f * unit, 206, 92, 250, 255, 1.5f * unit);
 
-	Prim_FillRect_RGBA(mx, by - 2, mx + 2, by + 6, 0, 0, 0, 255);
-	Prim_FillRect_RGBA(mx, by - 1, mx + 1, by + 5, 255, 255, 255, 255);
+	/* Where we are. */
+	DN_ClockPointer(cx, cy, 2.0f * unit, outer + 0.5f * unit, now, 5.5f * unit, 32, 20, 4);
+	DN_ClockPointer(cx, cy, 2.0f * unit, outer - 1.0f * unit, now, 3.5f * unit, 255, 244, 214);
+
+	/* The sun or the moon in the middle. */
+	Prim_FillCircle_RGBA(cx, cy, inner + 0.5f * unit, 124, 80, 0, 255);
+	Prim_FillCircle_RGBA(cx, cy, inner, 32, 20, 4, 255);
+
+	if (DayNight_Daylight() >= 0.5f) {
+		for (int i = 0; i < 8; i++)
+			DN_ClockPointer(cx, cy, 2.0f * unit, 4.5f * unit, i / 8.0f, 1.5f * unit, 255, 170, 40);
+
+		Prim_FillCircle_RGBA(cx, cy, 2.5f * unit, 255, 214, 70, 255);
+	} else {
+		Prim_FillCircle_RGBA(cx, cy, 3.5f * unit, 206, 216, 250, 255);
+		Prim_FillCircle_RGBA(cx + 1.6f * unit, cy - 0.8f * unit, 3.0f * unit, 32, 20, 4, 255);
+	}
+
+	A5_UseTransform(old_div);
 }

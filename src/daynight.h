@@ -33,6 +33,7 @@ extern void DayNight_RestoreFog(void);          /* Gives back the player's own f
 
 extern void DayNight_DrawShadows(void);         /* Viewport, after the tiles, before the units. */
 extern void DayNight_DrawDarkness(void);        /* Viewport, over everything, with the lights. */
-extern void DayNight_DrawIndicator(int x, int y); /* Sun or moon with the position in the day, in the top bar. */
+extern void DayNight_DrawClock(void);           /* A dial in the corner of the map, after the interface. */
+extern int DayNight_ClockWidth(void);           /* In pixels, 0 when there is none. */
 
 #endif /* DAYNIGHT_H */

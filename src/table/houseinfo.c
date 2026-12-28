@@ -75,7 +75,7 @@ const HouseInfo g_table_houseInfo_original[HOUSE_NEUTRAL] = {
 		/* musicLose            */ MUSIC_LOSE_ATREIDES,
 		/* musicBriefing        */ MUSIC_BRIEFING_ATREIDES,
 		/* voiceFilename        */ "afremen.voc",
-		/* mentat               */ MENTAT_CYRIL,
+		/* mentat               */ MENTAT_BENE_GESSERIT,
 		/* sampleSet            */ SAMPLESET_ATREIDES,
 		/* superWeapon          */ { .fremen = { .owner = HOUSE_FREMEN, .unit75 = UNIT_TROOPERS, .unit25 = UNIT_TROOPER } },
 	},

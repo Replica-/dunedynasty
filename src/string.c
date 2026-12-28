@@ -109,6 +109,8 @@ char *String_Get_ByIndex(uint16 stringID)
 		return (char *)"Patrol";
 	} else if (stringID == STR_THUMPER) {
 		return (char *)"Thumper";
+	} else if (stringID == STR_CONCRETE_6) {
+		return (char *)"Concrete 6";
 	} else if (STR_HOUSE_HARKONNEN <= stringID && stringID <= STR_HOUSE_MERCENARY) {
 		const enum HouseType houseID = stringID - STR_HOUSE_HARKONNEN;
 		return (char *)g_table_houseInfo[houseID].name;

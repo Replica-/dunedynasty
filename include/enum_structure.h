@@ -23,8 +23,9 @@ enum StructureType {
 	STRUCTURE_ROCKET_TURRET     = 16,
 	STRUCTURE_SILO              = 17,
 	STRUCTURE_OUTPOST           = 18,
+	STRUCTURE_SLAB_3x2          = 19,   /* Not in Dune II. */
 
-	STRUCTURE_MAX               = 19,
+	STRUCTURE_MAX               = 20,
 	STRUCTURE_INVALID           = 0xFF
 };
 

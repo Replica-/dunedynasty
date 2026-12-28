@@ -26,6 +26,8 @@ hardware_effects=1
 # Vehicles and aircraft drawn from 3D models instead of the game's sprites:
 # 0 = off, 1 = smooth models, 2 = voxel models.
 hd_models=0
+# Dunes, rock and concrete painted anew for each map, instead of repeating tiles.
+detailed_terrain=1
 # Day and night: shadows by day; dark nights with headlights, which also turn fog
 # of war on.  One full day and night is 24 minutes of game time.
 day_night=1

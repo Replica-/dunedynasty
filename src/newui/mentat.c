@@ -225,21 +225,38 @@ Mentat_GetMouthPositions(enum MentatID mentatID, int *left, int *top, int *right
 	*bottom = *top + Shape_Height(SHAPE_MENTAT_MOUTH);
 }
 
+static const char *const s_background[HOUSE_NEUTRAL] = {
+	"MENTATH.CPS", "MENTATA.CPS", "MENTATO.CPS",
+	"MENTATF.CPS", "MENTATS.CPS", "MENTATM.CPS"
+};
+
+static enum HouseType
+Mentat_GetBackgroundHouse(enum MentatID mentatID)
+{
+	return (mentatID == MENTAT_BENE_GESSERIT) ? HOUSE_MERCENARY : (enum HouseType)mentatID;
+}
+
+/* Eyes, mouth, shoulder and hands: the more detailed ones, if the picture has them. */
+static void
+Mentat_DrawPart(enum MentatID mentatID, enum ShapeID shapeID, int x, int y)
+{
+	if (mentatID != MENTAT_CUSTOM
+			&& Video_DrawMentatPart(s_background[Mentat_GetBackgroundHouse(mentatID)], SHAPE_MENTAT_EYES, shapeID - SHAPE_MENTAT_EYES, x, y))
+		return;
+
+	Shape_Draw(shapeID, x, y, 0, 0);
+}
+
 void
 Mentat_DrawBackground(enum MentatID mentatID)
 {
-	const char *background[HOUSE_NEUTRAL] = {
-		"MENTATH.CPS", "MENTATA.CPS", "MENTATO.CPS",
-		"MENTATF.CPS", "MENTATS.CPS", "MENTATM.CPS"
-	};
 	assert(mentatID < MENTAT_MAX);
 
 	/* The bars a widescreen window leaves are filled from the picture itself. */
 	if (mentatID == MENTAT_CUSTOM) {
-		Video_DrawCPSFill(SEARCHDIR_CAMPAIGN_DIR, background[g_playerHouseID]);
+		Video_DrawCPSFill(SEARCHDIR_CAMPAIGN_DIR, s_background[g_playerHouseID]);
 	} else {
-		const enum HouseType houseID = (mentatID == MENTAT_BENE_GESSERIT) ? HOUSE_MERCENARY : (enum HouseType)mentatID;
-		Video_DrawCPSFill(SEARCHDIR_GLOBAL_DATA_DIR, background[houseID]);
+		Video_DrawCPSFill(SEARCHDIR_GLOBAL_DATA_DIR, s_background[Mentat_GetBackgroundHouse(mentatID)]);
 	}
 }
 
@@ -249,7 +266,7 @@ Mentat_DrawEyes(enum MentatID mentatID)
 	const MentatData *mentat = Mentat_GetCoordinateData(mentatID);
 
 	if ((mentat->eyesX != 0) || (mentat->eyesY != 0))
-		Shape_Draw(SHAPE_MENTAT_EYES + movingEyesSprite, mentat->eyesX, mentat->eyesY, 0, 0);
+		Mentat_DrawPart(mentatID, SHAPE_MENTAT_EYES + movingEyesSprite, mentat->eyesX, mentat->eyesY);
 }
 
 static void
@@ -258,7 +275,7 @@ Mentat_DrawMouth(enum MentatID mentatID)
 	const MentatData *mentat = Mentat_GetCoordinateData(mentatID);
 
 	if ((mentat->mouthX != 0) || (mentat->mouthY != 0))
-		Shape_Draw(SHAPE_MENTAT_MOUTH + movingMouthSprite, mentat->mouthX, mentat->mouthY, 0, 0);
+		Mentat_DrawPart(mentatID, SHAPE_MENTAT_MOUTH + movingMouthSprite, mentat->mouthX, mentat->mouthY);
 }
 
 static void
@@ -267,7 +284,7 @@ Mentat_DrawShoulder(enum MentatID mentatID)
 	const MentatData *mentat = Mentat_GetCoordinateData(mentatID);
 
 	if ((mentat->shoulderX != 0) || (mentat->shoulderY != 0))
-		Shape_Draw(SHAPE_MENTAT_SHOULDER, mentat->shoulderX, mentat->shoulderY, 0, 0);
+		Mentat_DrawPart(mentatID, SHAPE_MENTAT_SHOULDER, mentat->shoulderX, mentat->shoulderY);
 }
 
 static void
@@ -276,13 +293,16 @@ Mentat_DrawAccessory(enum MentatID mentatID)
 	const MentatData *mentat = Mentat_GetCoordinateData(mentatID);
 
 	if ((mentat->accessoryX != 0) || (mentat->accessoryY != 0))
-		Shape_Draw(SHAPE_MENTAT_ACCESSORY + abs(otherSprite), mentat->accessoryX, mentat->accessoryY, 0, 0);
+		Mentat_DrawPart(mentatID, SHAPE_MENTAT_ACCESSORY + abs(otherSprite), mentat->accessoryX, mentat->accessoryY);
 }
 
 void
 Mentat_Draw(enum MentatID mentatID)
 {
 	assert(mentatID < MENTAT_MAX);
+
+	if (mentatID != MENTAT_CUSTOM)
+		Video_DrawMentatFront(s_background[Mentat_GetBackgroundHouse(mentatID)]);
 
 	Mentat_DrawEyes(mentatID);
 	Mentat_DrawMouth(mentatID);
@@ -383,6 +403,13 @@ MentatBriefing_AdvanceText(MentatState *mentat)
 	}
 }
 
+void
+Mentat_LoadWSA(MentatState *mentat, const char *filename)
+{
+	snprintf(mentat->wsa_name, sizeof(mentat->wsa_name), "%s", filename);
+	mentat->wsa = WSA_LoadFile(filename, GFX_Screen_Get_ByIndex(SCREEN_2), GFX_Screen_GetSize_ByIndex(SCREEN_2), false);
+}
+
 /*--------------------------------------------------------------*/
 
 void
@@ -402,7 +429,7 @@ MentatBriefing_InitWSA(enum HouseType houseID, int scenarioID, enum BriefingEntr
 			wsaFilename = House_GetWSAHouseFilename(g_table_houseRemap6to3[houseID]);
 		}
 
-		mentat->wsa = WSA_LoadFile(wsaFilename, GFX_Screen_Get_ByIndex(SCREEN_2), GFX_Screen_GetSize_ByIndex(SCREEN_2), false);
+		Mentat_LoadWSA(mentat, wsaFilename);
 	} else {
 		char filename[16];
 		snprintf(filename, sizeof(filename), "SCEN%c%03d.INI", g_table_houseInfo[houseID].name[0], scenarioID);
@@ -417,7 +444,7 @@ MentatBriefing_InitWSA(enum HouseType houseID, int scenarioID, enum BriefingEntr
 		Ini_GetString("BASIC", key[entry], def[entry], wsaFilename, sizeof(wsaFilename), buf);
 		free(buf);
 
-		mentat->wsa = WSA_LoadFile(wsaFilename, GFX_Screen_Get_ByIndex(SCREEN_2), GFX_Screen_GetSize_ByIndex(SCREEN_2), false);
+		Mentat_LoadWSA(mentat, wsaFilename);
 	}
 
 	mentat->wsa_timer = Timer_GetTicks();
@@ -425,16 +452,20 @@ MentatBriefing_InitWSA(enum HouseType houseID, int scenarioID, enum BriefingEntr
 }
 
 void
-MentatBriefing_DrawWSA(MentatState *mentat)
+MentatBriefing_DrawWSA(MentatState *mentat, int y, int w, int h)
 {
 	if (mentat->wsa == NULL)
+		return;
+
+	/* The repainted picture instead of the film, if there is one. */
+	if (Video_DrawHiresPreview(mentat->wsa_name, 128, y, w, h))
 		return;
 
 	const int64_t curr_ticks = Timer_GetTicks();
 	const int frame = mentat->wsa_frame + (curr_ticks - mentat->wsa_timer) / 7;
 
-	if (!Video_DrawWSA(mentat->wsa, frame, 0, 0, 128, 48, 184, 112)) {
-		Video_DrawWSA(mentat->wsa, 0, 0, 0, 128, 48, 184, 112);
+	if (!Video_DrawWSAWide(mentat->wsa, frame, 184, 112, 128, y, w, h)) {
+		Video_DrawWSAWide(mentat->wsa, 0, 184, 112, 128, y, w, h);
 		mentat->wsa_timer = curr_ticks;
 		mentat->wsa_frame = 0;
 	}
@@ -448,7 +479,7 @@ MentatSecurity_PickQuestion(MentatState *mentat)
 	const int questionsCount = atoi(String_Get_ByIndex(STR_SECURITY_COUNT));
 
 	mentat->security_question = Random_Xorshift_Range(0, questionsCount - 1) * 3 + STR_SECURITY_QUESTIONS;
-	mentat->wsa = WSA_LoadFile(String_Get_ByIndex(mentat->security_question + 1), GFX_Screen_Get_ByIndex(SCREEN_2), GFX_Screen_GetSize_ByIndex(SCREEN_2), false);
+	Mentat_LoadWSA(mentat, String_Get_ByIndex(mentat->security_question + 1));
 }
 
 void
@@ -533,10 +564,41 @@ void
 MentatHelp_Draw(enum MentatID mentatID, MentatState *mentat)
 {
 	Mentat_DrawBackground(mentatID);
-	MentatBriefing_DrawWSA(mentat);
+
+	const int screen_top = Video_GetMentatScreenTop();
+	const int screen_height = Video_GetMentatScreenHeight();
+
+	/* The clicks need this, too, so it stays. */
+	g_widgetProperties[WINDOWID_MENTAT_PICTURE].yBase = screen_top;
+	g_widgetProperties[WINDOWID_MENTAT_PICTURE].height = screen_height;
+
+	MentatBriefing_DrawWSA(mentat, screen_top, 184 + Video_GetMentatExtraWidth(), screen_height);
 
 	if (mentat->state == MENTAT_SHOW_CONTENTS) {
+		/* The list fills the screen in the wall, with the scrollbar at its right. */
+		WidgetProperties *wi = &g_widgetProperties[WINDOWID_MENTAT_PICTURE];
+		const int width = wi->width;
+		const int extra = Video_GetMentatExtraWidth();
+
+		g_widgetMentatScrollbar->offsetX = 168 + extra;
+		g_widgetMentatScrollUp->offsetX = 168 + extra;
+		g_widgetMentatScrollDown->offsetX = 168 + extra;
+
+		/* A higher screen has room for more subjects, of 8 rows each. */
+		const int more = (screen_height - 112) / 8;
+		Widget *list = GUI_Widget_Get_ByIndex(g_widgetMentatTail, 3);
+		WidgetScrollbar *ws = g_widgetMentatScrollbar->data;
+
+		if (g_widgetMentatScrollbar->height != 72 + 8 * more) {
+			list->height += 72 + 8 * more - g_widgetMentatScrollbar->height;
+			g_widgetMentatScrollDown->offsetY = 96 + 8 * more;
+			g_widgetMentatScrollbar->height = 72 + 8 * more;
+			GUI_Widget_Scrollbar_Init(g_widgetMentatScrollbar, ws->scrollMax, 11 + more, ws->scrollPosition);
+		}
+
+		wi->width += extra;
 		GUI_Mentat_Draw(true);
+		wi->width = width;
 	} else {
 		if (mentat->state >= MENTAT_SHOW_DESCRIPTION)
 			MentatBriefing_DrawDescription(mentat);
@@ -545,6 +607,7 @@ MentatHelp_Draw(enum MentatID mentatID, MentatState *mentat)
 			MentatBriefing_DrawText(mentat);
 	}
 
+	g_widgetMentatFirst->offsetX = 200 + Video_GetMentatExtraWidth() / 2;
 	GUI_Widget_Draw(g_widgetMentatFirst);
 	Mentat_Draw(mentatID);
 }

@@ -15,6 +15,7 @@
 static struct {
 	Tile map[MAP_SIZE_MAX * MAP_SIZE_MAX];
 	uint16 mapSpriteID[MAP_SIZE_MAX * MAP_SIZE_MAX];
+	bool mapOnSlab[MAP_SIZE_MAX * MAP_SIZE_MAX];
 	struct HousePool *house_pool;
 	struct StructurePool *structure_pool;
 	struct TeamPool *team_pool;
@@ -22,6 +23,7 @@ static struct {
 } s_world_state;
 assert_compile(sizeof(s_world_state.map) == sizeof(g_map));
 assert_compile(sizeof(s_world_state.mapSpriteID) == sizeof(g_mapSpriteID));
+assert_compile(sizeof(s_world_state.mapOnSlab) == sizeof(g_mapOnSlab));
 
 /*--------------------------------------------------------------*/
 
@@ -60,6 +62,7 @@ MapGenerator_SaveWorldState(void)
 {
 	memcpy(s_world_state.map, g_map, sizeof(g_map));
 	memcpy(s_world_state.mapSpriteID, g_mapSpriteID, sizeof(g_mapSpriteID));
+	memcpy(s_world_state.mapOnSlab, g_mapOnSlab, sizeof(g_mapOnSlab));
 	s_world_state.house_pool = HousePool_Save();
 	s_world_state.structure_pool = StructurePool_Save();
 	s_world_state.team_pool = TeamPool_Save();
@@ -73,6 +76,7 @@ MapGenerator_LoadWorldState(void)
 	TeamPool_Load(s_world_state.team_pool);
 	StructurePool_Load(s_world_state.structure_pool);
 	HousePool_Load(s_world_state.house_pool);
+	memcpy(g_mapOnSlab, s_world_state.mapOnSlab, sizeof(g_mapOnSlab));
 	memcpy(g_mapSpriteID, s_world_state.mapSpriteID, sizeof(g_mapSpriteID));
 	memcpy(g_map, s_world_state.map, sizeof(g_map));
 }

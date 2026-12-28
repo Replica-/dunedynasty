@@ -1262,6 +1262,72 @@ const StructureInfo g_table_structureInfo_original[STRUCTURE_MAX] = {
 		/* [2]                  */ { 0, 0, 0, 0, 0, 0 },
 		},
 		/* shortcut             */ SCANCODE_D
+	},
+
+	{ /* 19 */
+		{ /* objectInfo */
+		/* stringID_abbrev      */ STR_CONCRETE_6,
+		/* name                 */ "Concrete6",
+		/* stringID_full        */ STR_CONCRETE_6,
+		/* wsa                  */ "4slab.wsa",
+		{ /* flags */
+		/* hasShadow            */ false,
+		/* factory              */ false,
+		/* notOnConcrete        */ true,
+		/* busyStateIsIncoming  */ false,
+		/* blurTile             */ false,
+		/* hasTurret            */ false,
+		/* conquerable          */ false,
+		/* canBePickedUp        */ false,
+		/* noMessageOnDeath     */ false,
+		/* tabSelectable        */ false,
+		/* scriptNoSlowdown     */ true,
+		/* targetAir            */ false,
+		/* priority             */ false
+		},
+		/* spawnChance          */ 0,
+		/* hitpoints            */ 20,
+		/* fogUncoverRadius     */ 1,
+		/* spriteID             */ SHAPE_LARGE_CONCRETE_SLAB,
+		/* buildCredits         */ 30, /* 5 for each tile, like the others. */
+		/* buildTime            */ 16,
+		/* availableCampaign    */ { 4, 4, 4, 4, 4, 4 },
+		/* structuresRequired   */ FLAG_STRUCTURE_NONE,
+		/* sortPriority         */ 102,
+		/* upgradeLevelRequired */ { 1, 1, 1, 1, 1, 1 },
+		/* actionsPlayer        */ { ACTION_ATTACK, ACTION_ATTACK, ACTION_ATTACK, ACTION_ATTACK },
+		/* available            */ 0,
+		/* hintStringID         */ STR_HINT_CONCRETE,
+		/* priorityBuild        */ 0,
+		/* priorityTarget       */ 10,
+		/* availableHouse       */ FLAG_HOUSE_ALL,
+		},
+		/* enterFilter          */ FLAG_UNIT_NONE,
+		/* creditsStorage       */ 0,
+		/* powerUsage           */ 0,
+		/* layout               */ STRUCTURE_LAYOUT_3x2,
+		/* iconGroup            */ ICM_ICONGROUP_CONCRETE_SLAB,
+		{ /* animationIndex */
+		/* [0]                  */ 2,
+		/* [1]                  */ 2,
+		/* [2]                  */ 2
+		},
+		{ /* buildableUnits */
+		/* [0]                  */ UNIT_INVALID,
+		/* [1]                  */ UNIT_INVALID,
+		/* [2]                  */ UNIT_INVALID,
+		/* [3]                  */ UNIT_INVALID,
+		/* [4]                  */ UNIT_INVALID,
+		/* [5]                  */ UNIT_INVALID,
+		/* [6]                  */ UNIT_INVALID,
+		/* [7]                  */ UNIT_INVALID,
+		},
+		{ /* upgradeCampaign */
+		/* [0]                  */ { 0, 0, 0, 0, 0, 0 },
+		/* [1]                  */ { 0, 0, 0, 0, 0, 0 },
+		/* [2]                  */ { 0, 0, 0, 0, 0, 0 },
+		},
+		/* shortcut             */ SCANCODE_J
 	}
 };
 

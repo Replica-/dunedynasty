@@ -81,6 +81,8 @@ set(DUNEDYNASTY_SRC_FILES
 	src/airwing.c
 	src/hdmodels.c
 	src/remains.c
+	src/relief.c
+	src/terrain.c
 	src/thumper.c
 	src/msglog.c
 	src/tithe.c

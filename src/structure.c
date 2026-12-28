@@ -439,6 +439,12 @@ void GameLoop_Structure(void)
 	}
 }
 
+bool
+Structure_IsSlab(enum StructureType type)
+{
+	return type == STRUCTURE_SLAB_1x1 || type == STRUCTURE_SLAB_2x2 || type == STRUCTURE_SLAB_3x2;
+}
+
 /**
  * Convert the name of a structure to the type value of that structure, or
  *  STRUCTURE_INVALID if not found.
@@ -515,6 +521,21 @@ Structure *Structure_Create(uint16 index, uint8 typeID, uint8 houseID, uint16 po
 	return s;
 }
 
+/* The buildings and walls of the AI always have concrete under them.  Lay it on a tile
+ * that has one of those.
+ */
+void
+Structure_LayAIConcrete(uint16 packed)
+{
+	const Tile *t = &g_map[packed];
+
+	if (!t->hasStructure && Map_GetLandscapeType(packed) != LST_WALL)
+		return;
+
+	if (t->houseID < HOUSE_NEUTRAL && !House_IsHuman(t->houseID))
+		g_mapOnSlab[packed] = true;
+}
+
 /**
  * Place a structure on the map.
  *
@@ -557,6 +578,7 @@ bool Structure_Place(Structure *s, uint16 position, enum HouseType houseID)
 				return false;
 
 			t = &g_map[position];
+			g_mapOnSlab[position] = !House_IsHuman(houseID) || (Map_GetLandscapeType(position) == LST_CONCRETE_SLAB);
 			t->groundSpriteID = g_wallSpriteID + 1;
 			t->overlaySpriteID = 0;
 			/* ENHANCEMENT -- Dune2 wrongfully only removes the lower 2 bits, where the lower 3 bits are the owner. This is no longer visible. */
@@ -573,13 +595,16 @@ bool Structure_Place(Structure *s, uint16 position, enum HouseType houseID)
 		} return true;
 
 		case STRUCTURE_SLAB_1x1:
-		case STRUCTURE_SLAB_2x2: {
-			uint16 i, result;
+		case STRUCTURE_SLAB_2x2:
+		case STRUCTURE_SLAB_3x2: {
+			/* XXX -- Dirty hack -- Parts of the larger slabs can be outside the building area until
+			 * the parts next to them are there, so go over them once for each column.
+			 */
+			const int passes = g_table_structure_layoutSize[si->layout].width;
+			bool result = false;
 
-			result = 0;
-
-			for (i = 0; i < g_table_structure_layoutTileCount[si->layout]; i++) {
-				uint16 curPos = position + g_table_structure_layoutTiles[si->layout][i];
+			for (int i = 0; i < passes * g_table_structure_layoutTileCount[si->layout]; i++) {
+				const uint16 curPos = position + g_table_structure_layoutTiles[si->layout][i % g_table_structure_layoutTileCount[si->layout]];
 				Tile *t = &g_map[curPos];
 
 				if (Structure_IsValidBuildLocation(houseID, curPos, STRUCTURE_SLAB_1x1) == 0)
@@ -594,32 +619,10 @@ bool Structure_Place(Structure *s, uint16 position, enum HouseType houseID)
 				Tile_RemoveFogInRadius(1 << s->o.houseID, UNVEILCAUSE_STRUCTURE_PLACED,
 						Tile_UnpackTile(curPos), 1);
 
-				result = 1;
+				result = true;
 			}
 
-			/* XXX -- Dirt hack -- Parts of the 2x2 slab can be outside the building area, so by doing the same loop twice it will build for sure */
-			if (s->o.type == STRUCTURE_SLAB_2x2) {
-				for (i = 0; i < g_table_structure_layoutTileCount[si->layout]; i++) {
-					uint16 curPos = position + g_table_structure_layoutTiles[si->layout][i];
-					Tile *t = &g_map[curPos];
-
-					if (Structure_IsValidBuildLocation(houseID, curPos, STRUCTURE_SLAB_1x1) == 0)
-						continue;
-
-					t->groundSpriteID = g_builtSlabSpriteID;
-					t->overlaySpriteID = 0;
-					t->houseID = s->o.houseID;
-
-					g_mapSpriteID[curPos] |= 0x8000;
-
-					Tile_RemoveFogInRadius(1 << s->o.houseID, UNVEILCAUSE_STRUCTURE_PLACED,
-							Tile_UnpackTile(curPos), 1);
-
-					result = 1;
-				}
-			}
-
-			if (result == 0) return false;
+			if (!result) return false;
 
 			Structure_Free(s);
 		} return true;
@@ -659,9 +662,19 @@ bool Structure_Place(Structure *s, uint16 position, enum HouseType houseID)
 	s->o.position.x &= 0xFF00;
 	s->o.position.y &= 0xFF00;
 
+	/* Without concrete, the ground shows between the parts of the building.  The AI always has it. */
+	for (int i = 0; i < g_table_structure_layoutTileCount[si->layout]; i++) {
+		const uint16 curPos = position + g_table_structure_layoutTiles[si->layout][i];
+
+		g_mapOnSlab[curPos] = !House_IsHuman(houseID) || (Map_GetLandscapeType(curPos) == LST_CONCRETE_SLAB);
+	}
+
 	s->rotationSpriteDiff = 0;
 	s->o.hitpoints  = si->o.hitpoints;
 	s->hitpointsMax = si->o.hitpoints;
+
+	if (validBuildLocation < 0 && !House_IsHuman(houseID))
+		validBuildLocation = 1;
 
 	/* If the return value is negative, there are tiles without slab. This gives a penalty to the hitpoints. */
 	if (validBuildLocation < 0) {
@@ -1624,7 +1637,7 @@ static bool Structure_CheckAvailableConcrete(uint16 structureType, uint8 houseID
 
 	tileCount = g_table_structure_layoutTileCount[si->layout];
 
-	if (structureType == STRUCTURE_SLAB_1x1 || structureType == STRUCTURE_SLAB_2x2) return true;
+	if (Structure_IsSlab(structureType)) return true;
 
 	for (i = 0; i < 4096; i++) {
 		bool stop = true;

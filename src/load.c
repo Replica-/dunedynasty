@@ -151,6 +151,11 @@ static bool Load_Main(FILE *fp)
 				abort = !skip && !Map_Load2(fp, length);
 				break;
 
+			case CC_DDM3:
+				skip  = !load_map;
+				abort = !skip && !Map_Load3(fp, length);
+				break;
+
 			case CC_DDS2:
 				skip  = g_campaign_selected != CAMPAIGNID_SKIRMISH;
 				abort = !skip && !Scenario_Load2(fp, length);
@@ -228,6 +233,10 @@ LoadFile(const char *filename)
 	g_validateStrictIfZero++;
 	res = Load_Main(fp);
 	g_validateStrictIfZero--;
+
+	/* Older games do not have the concrete under the buildings of the AI. */
+	for (int packed = 0; res && packed < MAP_SIZE_MAX * MAP_SIZE_MAX; packed++)
+		Structure_LayAIConcrete(packed);
 
 	fclose(fp);
 

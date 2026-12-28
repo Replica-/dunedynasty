@@ -278,7 +278,7 @@ static void
 PickGallery_Draw(MentatState *mentat)
 {
 	GUI_DrawStatusBarText(128, 21);
-	MentatBriefing_DrawWSA(mentat);
+	MentatBriefing_DrawWSA(mentat, 48, 184, 112);
 }
 
 static const ObjectInfo *
@@ -658,10 +658,6 @@ VideoOptions_Initialize(void)
 	si = Scrollbar_AllocItem(w, SCROLLBAR_CHECKBOX);
 	si->d.checkbox = &g_gameConfig.hardwareCursor;
 	snprintf(si->text, sizeof(si->text), "Hardware mouse cursor");
-
-	si = Scrollbar_AllocItem(w, SCROLLBAR_CHECKBOX);
-	si->d.checkbox = &g_show_fps;
-	snprintf(si->text, sizeof(si->text), "Show FPS counter (F10)");
 
 	GUI_Widget_Scrollbar_Init(w, ws->scrollMax, 6, 0);
 }

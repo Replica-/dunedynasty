@@ -90,6 +90,8 @@ extern uint16 g_structureActivePosition;
 extern uint16 g_structureActiveType;
 
 extern void GameLoop_Structure(void);
+extern bool Structure_IsSlab(enum StructureType type);
+extern void Structure_LayAIConcrete(uint16 packed);
 extern uint8 Structure_StringToType(const char *name);
 extern Structure *Structure_Create(uint16 index, uint8 typeID, uint8 houseID, uint16 position);
 extern bool Structure_Place(Structure *s, uint16 position, enum HouseType houseID);

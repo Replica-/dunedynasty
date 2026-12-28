@@ -39,6 +39,7 @@ typedef struct MentatState {
 	int64_t speaking_timer;
 
 	void *wsa;
+	char wsa_name[16];
 	int wsa_frame;
 	int64_t wsa_timer;
 
@@ -69,7 +70,8 @@ extern void MentatBriefing_DrawText(const MentatState *mentat);
 extern void MentatBriefing_AdvanceText(MentatState *mentat);
 
 extern void MentatBriefing_InitWSA(enum HouseType houseID, int scenarioID, enum BriefingEntry entry, MentatState *mentat);
-extern void MentatBriefing_DrawWSA(MentatState *mentat);
+extern void Mentat_LoadWSA(MentatState *mentat, const char *filename);
+extern void MentatBriefing_DrawWSA(MentatState *mentat, int y, int w, int h);
 
 extern void MentatSecurity_Initialise(enum HouseType houseID, MentatState *mentat);
 extern void MentatSecurity_PrepareQuestion(bool pick_new_question, MentatState *mentat);

@@ -72,6 +72,7 @@ typedef struct LandscapeInfo {
 struct Unit;
 
 extern uint16 g_mapSpriteID[MAP_SIZE_MAX * MAP_SIZE_MAX];
+extern bool g_mapOnSlab[MAP_SIZE_MAX * MAP_SIZE_MAX];
 extern Tile g_map[MAP_SIZE_MAX * MAP_SIZE_MAX];
 extern FogOfWarTile g_mapVisible[MAP_SIZE_MAX * MAP_SIZE_MAX];
 extern const uint8 g_functions[3][3];
@@ -101,6 +102,7 @@ extern bool Map_IsPositionInViewport(tile32 position, int *retX, int *retY);
 extern enum HouseFlag Map_FindHousesInRadius(tile32 tile, int radius);
 extern void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 unitOriginEncoded);
 extern uint16 Map_GetLandscapeType(uint16 packed);
+extern enum LandscapeType Map_GetLandscapeType_BySpriteID(uint16 spriteID, bool hasStructure);
 extern enum LandscapeType Map_GetLandscapeTypeVisible(uint16 packed);
 extern enum LandscapeType Map_GetLandscapeTypeOriginal(uint16 packed);
 extern void Map_DeviateArea(uint16 type, tile32 position, uint16 radius, uint8 houseID);

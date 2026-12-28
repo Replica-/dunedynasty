@@ -434,6 +434,7 @@ GameLoop_Client_Draw(void)
 		GUI_DrawInterfaceAndRadar();
 		ChatBox_DrawInGame(g_chat_buf);
 		MsgLog_Draw();
+		DayNight_DrawClock();
 		Airwing_DrawIcons();
 	} else if (g_gameOverlay == GAMEOVERLAY_HINT
 	        || g_gameOverlay == GAMEOVERLAY_WIN
@@ -441,6 +442,7 @@ GameLoop_Client_Draw(void)
 		GUI_DrawInterfaceAndRadar();
 		ChatBox_DrawInGame(g_chat_buf);
 		MsgLog_Draw();
+		DayNight_DrawClock();
 		Airwing_DrawIcons();
 		MenuBar_DrawInGameOverlay();
 	} else if (g_gameOverlay == GAMEOVERLAY_MENTAT) {
@@ -449,6 +451,7 @@ GameLoop_Client_Draw(void)
 		GUI_DrawInterfaceAndRadar();
 		ChatBox_DrawInGame(g_chat_buf);
 		MsgLog_Draw();
+		DayNight_DrawClock();
 		Airwing_DrawIcons();
 		MenuBar_DrawOptionsOverlay();
 	}

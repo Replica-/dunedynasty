@@ -23,9 +23,9 @@ extern bool Tithe_IsCollectorTank(const struct Unit *u);   /* The tank that fetc
  */
 extern int Tithe_GetPickups(int64_t *when, int max, int64_t horizon, bool *visiting);
 
-/* "Spice Tax: <credits>" for the top bar, or false when there is none.  alert is
- * true when the player should worry.
+/* The spice tax for the top bar, and how many were missed, or false when there is
+ * none.  alert is true when the player should worry.
  */
-extern bool Tithe_GetStatusText(char *buf, size_t size, bool *alert);
+extern bool Tithe_GetStatus(int *credits, int *misses, bool *alert);
 
 #endif /* TITHE_H */

@@ -213,8 +213,12 @@ GUI_Mentat_Animation(enum MentatID mentatID, uint16 speakingMode)
 			if (movingEyesSprite != 4) {
 				movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(20, 180);
 			} else {
-				movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(12, 30);
+				movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(6, 9);
 			}
+		} else if (movingEyesSprite == 4) {
+			/* After a blink the eyes always open, and stay so for a moment. */
+			movingEyesSprite = (!g_interrogation) ? 0 : 3;
+			movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(60, 180);
 		} else {
 			i = 0;
 			switch (speakingMode) {
@@ -261,17 +265,11 @@ GUI_Mentat_Animation(enum MentatID mentatID, uint16 speakingMode)
 				movingEyesSprite = 0;
 				movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(1, 5);
 			} else {
-				if (i != movingEyesSprite && (i == 4 || movingEyesSprite == 4)) {
-					movingEyesNextSprite = i;
-					movingEyesSprite = 3;
-					movingEyesTimer = Timer_GetTicks();
+				movingEyesSprite = i;
+				if (i != 4) {
+					movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(15, 180);
 				} else {
-					movingEyesSprite = i;
-					if (i != 4) {
-						movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(15, 180);
-					} else {
-						movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(6, 60);
-					}
+					movingEyesTimer = Timer_GetTicks() + Random_Xorshift_Range(6, 9);    /* A blink is quick. */
 				}
 			}
 
@@ -373,7 +371,7 @@ GUI_Mentat_ShowHelp(Widget *scrollbar, enum SearchDirectory dir,
 	mentat->desc = desc;
 	mentat->text = text;
 
-	mentat->wsa = WSA_LoadFile(picture, GFX_Screen_Get_ByIndex(SCREEN_2), GFX_Screen_GetSize_ByIndex(SCREEN_2), false);
+	Mentat_LoadWSA(mentat, picture);
 	mentat->wsa_timer = Timer_GetTicks();
 	mentat->wsa_frame = 0;
 

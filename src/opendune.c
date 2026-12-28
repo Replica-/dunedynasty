@@ -30,6 +30,7 @@ extern int _al_mangled_main(int argc, char **argv);
 #include "common_a5.h"
 #include "sandstorm.h"
 #include "airwing.h"
+#include "terrain.h"
 #include "remains.h"
 #include "thumper.h"
 #include "audio/audio_a5.h"
@@ -382,7 +383,7 @@ GameLoop_TweakWidgetDimensions(void)
 			(110 - 40 + 6 + 12 < sidebar->height - 16 - 64)) {
 		g_table_gameWidgetInfo[GAME_WIDGET_PICTURE].height = 23;
 		g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].offsetY = 87 - 40 + 2 + 3;
-		g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].height = sidebar->height - g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].offsetY - (14 + g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].height) - 1;
+		g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].height = sidebar->height - g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].offsetY - (14 + GFX_RadarHeaderHeight() + g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].height) - 1;
 		g_table_gameWidgetInfo[GAME_WIDGET_REPAIR_UPGRADE].offsetY = 76 - 40 + 1;
 		g_table_gameWidgetInfo[GAME_WIDGET_REPAIR_UPGRADE].height = 12;
 		g_table_gameWidgetInfo[GAME_WIDGET_CANCEL].height = 12;
@@ -397,7 +398,7 @@ GameLoop_TweakWidgetDimensions(void)
 	} else {
 		g_table_gameWidgetInfo[GAME_WIDGET_PICTURE].height = 24;
 		g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].offsetY = 87 - 40 + 2;
-		g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].height = sidebar->height - g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].offsetY - (14 + g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].height) - 1;
+		g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].height = sidebar->height - g_table_gameWidgetInfo[GAME_WIDGET_BUILD_PLACE].offsetY - (14 + GFX_RadarHeaderHeight() + g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].height) - 1;
 		g_table_gameWidgetInfo[GAME_WIDGET_REPAIR_UPGRADE].offsetY = 76 - 40;
 		g_table_gameWidgetInfo[GAME_WIDGET_REPAIR_UPGRADE].height = 10;
 		g_table_gameWidgetInfo[GAME_WIDGET_CANCEL].height = 10;
@@ -410,6 +411,8 @@ GameLoop_TweakWidgetDimensions(void)
 		g_table_gameWidgetInfo[GAME_WIDGET_UNIT_COMMAND_4].offsetY = 110 - 40;
 		g_table_gameWidgetInfo[GAME_WIDGET_UNIT_COMMAND_4].height = 10;
 	}
+
+	ActionPanel_LayoutPortrait();
 
 	if (g_gameConfig.scrollAlongScreenEdge) {
 		g_table_gameWidgetInfo[GAME_WIDGET_SCROLL_UP].width = TRUE_DISPLAY_WIDTH;
@@ -468,7 +471,7 @@ GameLoop_TweakWidgetDimensions(void)
 	g_widgetProperties[WINDOWID_MINIMAP].yBase = g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].offsetY;
 	g_widgetProperties[WINDOWID_ACTIONPANEL_FRAME].xBase = 16;
 	g_widgetProperties[WINDOWID_ACTIONPANEL_FRAME].yBase = 2;
-	g_widgetProperties[WINDOWID_ACTIONPANEL_FRAME].height = sidebar->height - (2 + 12 + g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].height);
+	g_widgetProperties[WINDOWID_ACTIONPANEL_FRAME].height = sidebar->height - (2 + 12 + GFX_RadarHeaderHeight() + g_table_gameWidgetInfo[GAME_WIDGET_MINIMAP].height);
 	g_factoryWindowTotal = -1;
 
 	Window_WidgetClick_Create();
@@ -973,6 +976,7 @@ void Game_Init(void)
 	Map_ResetFogOfWar();
 
 	memset(g_mapSpriteID, 0, 64 * 64 * sizeof(uint16));
+	memset(g_mapOnSlab, 0, sizeof(g_mapOnSlab));
 	memset(g_starportAvailable, 0, sizeof(g_starportAvailable));
 
 	Audio_PlayVoice(VOICE_STOP);

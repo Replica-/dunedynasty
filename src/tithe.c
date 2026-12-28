@@ -954,7 +954,7 @@ Tithe_GetPickups(int64_t *when, int max, int64_t horizon, bool *visiting)
 }
 
 bool
-Tithe_GetStatusText(char *buf, size_t size, bool *alert)
+Tithe_GetStatus(int *credits, int *misses, bool *alert)
 {
 	*alert = false;
 
@@ -964,10 +964,8 @@ Tithe_GetStatusText(char *buf, size_t size, bool *alert)
 	/* Red while the frigate is here, or once a tithe has been missed. */
 	*alert = (s_state == TITHE_INBOUND || s_state == TITHE_LANDED || s_misses > 0);
 
-	if (s_misses > 0)
-		snprintf(buf, size, "Spice Tax: %d x%d", TITHE_CREDITS, s_misses);
-	else
-		snprintf(buf, size, "Spice Tax: %d", TITHE_CREDITS);
+	*credits = TITHE_CREDITS;
+	*misses = s_misses;
 
 	return true;
 }

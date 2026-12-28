@@ -44,6 +44,9 @@
 
 uint16 g_mapSpriteID[64 * 64];
 
+/* The building or wall on the tile was put on concrete, rather than on the bare ground. */
+bool g_mapOnSlab[MAP_SIZE_MAX * MAP_SIZE_MAX];
+
 /* Map data.  In fog of war:
  * g_map[] corresponds to TRUE information, and the map scouted.
  * g_mapVisible[] corresponds to KNOWN information, and the map currently visible.
@@ -658,7 +661,7 @@ static const uint16 _landscapeSpriteMap[81] = {
  * @param packed The packed tile to examine.
  * @return The type of landscape at the tile.
  */
-static enum LandscapeType
+enum LandscapeType
 Map_GetLandscapeType_BySpriteID(uint16 spriteID, bool hasStructure)
 {
 	int16 spriteOffset;

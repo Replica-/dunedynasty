@@ -40,7 +40,7 @@ WidgetProperties g_widgetProperties[WINDOWID_MAX] = {
 	{32*8, 136,  8*8,  64,  15,  12,  0}, /*  3: minimap */
 	{32*8,  44,  8*8,   9,  29, 116,  0}, /*  4: credits label */
 	{32*8,   4,  8*8,   9,  29, 116,  0}, /*  5: credits */
-	{32*8,  42,  8*8,  82,  15,  20,  0}, /*  6: action panel */
+	{32*8,  42,   86,  82,  15,  20,  0}, /*  6: action panel */
 	{ 1*8,  21, 38*8,  14,  12, 116,  0}, /*  7: status bar */
 	{16*8,  48, 23*8, 112,  15, 233,  0}, /*  8: mentat picture */
 	{ 2*8, 176, 36*8,  11,  15,  20,  0}, /*  9: mentat security prompt */

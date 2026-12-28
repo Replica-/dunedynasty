@@ -2571,7 +2571,8 @@ bool Unit_StartMovement(Unit *unit)
 	speed = g_table_landscapeInfo[type].movementSpeed[ui->movementType];
 
 	if (unit->o.type == UNIT_SABOTEUR && type == LST_WALL) speed = 255;
-	unit->o.flags.s.isSmoking = false;
+
+	/* Replica: Dune II stops the smoke here, on every tile.  It goes on until it has burnt out. */
 
 	/* ENHANCEMENT -- the flag is never set to false in original Dune2; in result, once the wobbling starts, it never stops. */
 	if (enhancement_fix_everlasting_unit_wobble) {
@@ -3225,6 +3226,21 @@ bool Unit_Damage(Unit *unit, uint16 damage, uint16 range)
 	}
 
 	if (ui->movementType != MOVEMENT_TRACKED && ui->movementType != MOVEMENT_HARVESTER && ui->movementType != MOVEMENT_WHEELED) return false;
+
+	/* Replica: a unit that smokes already goes on smoking, for as long as after its first hit,
+	 * rather than starting over.  Its smoke rises for 4 steps, stays, and thins out from step 21
+	 * to 33 (Viewport_DrawUnit), so go back to where it is as thick as it is now.
+	 */
+	if (unit->o.flags.s.isSmoking && unit->spriteOffset > 0) {
+		const int age = unit->spriteOffset & 0x3F;
+
+		if (age > 21) {
+			unit->spriteOffset = clamp(1, (33 - age + 1) / 3, 4);
+		} else if (age >= 8) {
+			unit->spriteOffset = 4 + (age & 3);
+		}
+		return false;
+	}
 
 	unit->o.flags.s.isSmoking = true;
 	unit->spriteOffset = 0;
@@ -3969,6 +3985,9 @@ void Unit_EnterStructure(Unit *unit, Structure *s)
 
 		House_CalculatePowerAndCredit(h);
 		Structure_UpdateMap(s);
+
+		for (int i = 0; i < g_table_structure_layoutTileCount[si->layout]; i++)
+			Structure_LayAIConcrete(Tile_PackTile(s->o.position) + g_table_structure_layoutTiles[si->layout][i]);
 
 		/* ENHANCEMENT -- When taking over a structure, untarget it. Else you will destroy the structure you just have taken over very easily */
 		if (enhancement_fix_firing_logic) Structure_UntargetMe(s);

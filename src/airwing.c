@@ -171,7 +171,7 @@ Airwing_FindTarget(const Unit *unit, tile32 centre, uint16 reach, uint16 sight)
 	}
 
 	for (const Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_INVALID); s != NULL; s = Structure_FindNext(&find)) {
-		if (s->o.type == STRUCTURE_SLAB_1x1 || s->o.type == STRUCTURE_SLAB_2x2 || s->o.type == STRUCTURE_WALL)
+		if (Structure_SharesPoolElement(s->o.type))
 			continue;
 		if (House_AreAllied(s->o.houseID, houseID))
 			continue;
@@ -437,7 +437,7 @@ Airwing_TestTick(void)
 			PoolFindStruct findS;
 
 			for (const Structure *s = Structure_FindFirst(&findS, HOUSE_INVALID, STRUCTURE_INVALID); s != NULL; s = Structure_FindNext(&findS)) {
-				if (House_AreAllied(s->o.houseID, g_playerHouseID) || s->o.type == STRUCTURE_SLAB_1x1 || s->o.type == STRUCTURE_SLAB_2x2 || s->o.type == STRUCTURE_WALL)
+				if (House_AreAllied(s->o.houseID, g_playerHouseID) || Structure_SharesPoolElement(s->o.type))
 					continue;
 
 				s_testAttacker = u->o.index;
@@ -667,7 +667,7 @@ Airwing_DrawIcons(void)
 		const bool selected = Unit_IsSelected(u);
 
 		Prim_FillRect_RGBA(x - 1, y - 1, x + ICON_W + 1, y + ICON_H + 4 + LABEL_H, 0, 0, 0, 150);
-		Shape_DrawScale(ui->o.spriteID, x, y, ICON_W, ICON_H, 0, 0);
+		Video_DrawShapePreview(ui->o.spriteID, x, y, ICON_W, ICON_H);
 
 		if (selected)
 			Prim_Rect_RGBA(x - 1, y - 1, x + ICON_W + 1, y + ICON_H + 4 + LABEL_H, 255, 255, 255, 230, 1.0f);
@@ -1278,7 +1278,7 @@ Airwing_NearestEnemy(const Unit *u)
 	}
 
 	for (const Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_INVALID); s != NULL; s = Structure_FindNext(&find)) {
-		if (s->o.type == STRUCTURE_SLAB_1x1 || s->o.type == STRUCTURE_SLAB_2x2 || s->o.type == STRUCTURE_WALL)
+		if (Structure_SharesPoolElement(s->o.type))
 			continue;
 		if (House_AreAllied(s->o.houseID, houseID))
 			continue;

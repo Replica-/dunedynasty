@@ -28,6 +28,7 @@
 #include "../pool/pool_house.h"
 #include "../pool/pool_structure.h"
 #include "../pool/pool_unit.h"
+#include "../sprites.h"
 #include "../structure.h"
 #include "../tools/random_starport.h"
 
@@ -252,12 +253,23 @@ Client_Recv_UpdateLandscape(const unsigned char **buf)
 		const Tile *s = (const Tile *)(*buf);
 		Tile *t = &g_map[packed];
 
+		/* The server does not say what is under a building, but it is what was there before. */
+		if (t->groundSpriteID != s->groundSpriteID) {
+			if (t->groundSpriteID == g_builtSlabSpriteID) {
+				g_mapOnSlab[packed] = true;
+			} else if (g_landscapeSpriteID <= t->groundSpriteID && t->groundSpriteID <= g_bloomSpriteID + 1) {
+				g_mapOnSlab[packed] = false;
+			}
+		}
+
 		t->groundSpriteID   = s->groundSpriteID;
 		t->overlaySpriteID  = s->overlaySpriteID;
 		t->houseID          = s->houseID;
 		t->hasUnit          = s->hasUnit;
 		t->hasStructure     = s->hasStructure;
 		t->index            = s->index;
+
+		Structure_LayAIConcrete(packed);
 
 		(*buf) += sizeof(Tile);
 	}

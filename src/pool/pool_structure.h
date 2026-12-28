@@ -10,11 +10,12 @@
 
 enum {
 	STRUCTURE_INDEX_MAX_SOFT    = 79, /* Highest index for normal Structure. */
-	STRUCTURE_INDEX_MAX_HARD    = 82, /* Highest index for any Structure. */
+	STRUCTURE_INDEX_MAX_HARD    = 83, /* Highest index for any Structure. */
 
 	STRUCTURE_INDEX_WALL        = 79, /* Index for walls. */
 	STRUCTURE_INDEX_SLAB_2x2    = 80, /* Index for 2x2 slabs. */
 	STRUCTURE_INDEX_SLAB_1x1    = 81, /* Index for 1x1 slabs. */
+	STRUCTURE_INDEX_SLAB_3x2    = 82, /* Index for 3x2 slabs. */
 
 	// Amount to raise indices for enhancement_raise_structure_cap.
 	STRUCTURE_INDEX_RAISED_AMOUNT = 100,

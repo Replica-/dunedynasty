@@ -30,6 +30,7 @@
 #include "../gui/font.h"
 #include "../gui/gui.h"
 #include "../hdmodels.h"
+#include "../terrain.h"
 #include "../gui/mentat.h"
 #include "../gui/widget.h"
 #include "../input/input.h"
@@ -137,49 +138,192 @@ MenuBar_DrawRadarAnimation(void)
 	return true;
 }
 
-/* The spice tax, the sandworm threat and the time of day, next to the credits. */
+/* "Spice Tax" in the lettering of "Credits".  S and T are from the Options and
+ * Mentat buttons, i and e from "Credits", and the others are made to match.
+ */
+typedef struct Letter {
+	int y;
+	const char *rows[10];
+} Letter;
+
+static const Letter s_tax_letters[] = {
+	{ 3, { ".XXXXXX", "XX....X", "XXX..X.", ".XXX...", "..XXX..", "...XXX.", "....XXX", "X....XX", "XX...XX", "XXXXXX." } }, /* S */
+	{ 6, { "XXXXX.", ".XX.XX", ".XX.XX", ".XX.XX", ".XX.XX", ".XX.XX", ".XXXX.", ".XX...", "XXX..." } }, /* p */
+	{ 3, { "..X...", "..XX..", "......", "..XX..", ".XXX..", "..XX..", "..XX..", "X.XX..", "..XX.X", "..XXX." } }, /* i */
+	{ 6, { ".XXXX.", "XX..XX", "XX....", "XX....", "XX....", "XX...X", ".XXXX." } }, /* c */
+	{ 6, { ".XXXX.", "XX...X", "XX..X.", "XX.X..", "XXX...", "XX...X", ".XXXX." } }, /* e */
+	{ 0, { "..." } },
+	{ 3, { "XXXXXXXX", "X..XX...", "X..XX...", "...XX...", "...XX...", "...XX...", "...XX...", "...XX...", "...XX...", ".XXX...." } }, /* T */
+	{ 6, { ".XXXX..", "XX..XX.", "....XX.", ".XXXXX.", "XX..XX.", "XX..XX.", ".XXX.XX" } }, /* a */
+	{ 6, { "XX...XX", ".XX.XX.", "..XXX..", "..XXX..", "..XXX..", ".XX.XX.", "XX...XX" } }, /* x */
+};
+
+static bool
+MenuBar_LetterHas(const Letter *letter, int w, int x, int y)
+{
+	return (0 <= x && x < w && 0 <= y && y < 10)
+		&& letter->rows[y] != NULL
+		&& letter->rows[y][x] == 'X';
+}
+
+/* @return The width; nothing is drawn if x is negative. */
+static int
+MenuBar_DrawLetters(const Letter *letters, int num, enum HouseType houseID, int x)
+{
+	const int house = (houseID == g_playerHouseID && g_gameConfig.houseColorPalette < 6)
+		? g_gameConfig.houseColorPalette : houseID;
+	const uint8 face = 144 + 16 * house + 2;
+	const uint8 light = 226;
+	const uint8 shadow = 110;
+	int total = 0;
+
+	for (int i = 0; i < num; i++) {
+		const int w = strlen(letters[i].rows[0]);
+
+		for (int ly = -1; x >= 0 && ly <= 10; ly++) {
+			uint8 run = 0;
+			int start = -1;
+
+			/* In runs of one colour. */
+			for (int lx = -1; lx <= w + 1; lx++) {
+				const uint8 c = (lx > w) ? 0
+					: MenuBar_LetterHas(&letters[i], w, lx, ly) ? face
+					: MenuBar_LetterHas(&letters[i], w, lx + 1, ly) ? light
+					: (MenuBar_LetterHas(&letters[i], w, lx - 1, ly) || MenuBar_LetterHas(&letters[i], w, lx, ly - 1)) ? shadow
+					: MenuBar_LetterHas(&letters[i], w, lx, ly + 1) ? light : 0;
+
+				if (c == run)
+					continue;
+
+				if (run != 0) {
+					const int y = letters[i].y + ly;
+					Prim_FillRect_i(x + total + 1 + start, y, x + total + lx, y, run);
+				}
+
+				run = c;
+				start = lx;
+			}
+		}
+
+		total += w + 1;
+	}
+
+	return total + 1;
+}
+
+/* The spice tax, next to the credits. */
 static void
-MenuBar_DrawUnitCounters(const ScreenDiv *menubar)
+MenuBar_DrawTax(const ScreenDiv *menubar, enum HouseType houseID)
+{
+	int x = menubar->width - 128;
+	int tax, misses;
+	bool alert = false;
+
+	/* What the next Sardaukar pickup will take; when it is, the purple marks on the clock show. */
+	if (Tithe_GetStatus(&tax, &misses, &alert)) {
+		char digits[8];
+		snprintf(digits, sizeof(digits), "%3d", tax);
+		const int cells = strlen(digits);
+
+		x -= 10 * cells + 4;
+		Video_DrawCreditsBox(x, cells);
+
+		/* Red while the frigate is here, or once a tithe has been missed. */
+		if (alert)
+			Prim_FillRect_RGBA(x + 3, 3, x + 2 + 10 * cells, 14, 0xE0, 0x10, 0x00, 0x90);
+
+		for (int i = 0; i < cells; i++) {
+			if (digits[i] != ' ')
+				Shape_Draw(SHAPE_CREDITS_NUMBER_0 + digits[i] - '0', x + 4 + 10 * i, g_widgetProperties[WINDOWID_CREDITS].yBase + 1, 0, 0);
+		}
+
+		x -= MenuBar_DrawLetters(s_tax_letters, lengthof(s_tax_letters), houseID, -1) + 1;
+		MenuBar_DrawLetters(s_tax_letters, lengthof(s_tax_letters), houseID, x);
+
+		if (misses > 0)
+			GUI_DrawText_Wrapper("x%d", x - 2, 5, 6, 0, 0x211, misses);
+	}
+}
+
+/* The sandworm threat, on a plate above the map in the radar, or over the top of
+ * the map if there is no room for the plate.
+ */
+static void
+MenuBar_DrawWormThreat(const ScreenDiv *sidebar, enum HouseType houseID)
 {
 	PoolFindStruct find;
-	int sandworms = 0;
-
-	for (const Unit *u = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_SANDWORM);
-			u != NULL;
-			u = Unit_FindNext(&find)) {
-		sandworms++;
-	}
+	const bool worms = (Unit_FindFirst(&find, HOUSE_INVALID, UNIT_SANDWORM) != NULL);
 
 	/* Worms are a threat once they go for the harvesters. */
-	const char *threat = "None";
-	uint8 threat_fg = 29;
+	const bool high = worms && Unit_SandwormsHuntHarvesters(NULL);
+	const char *threat = high ? "High" : worms ? "Low" : "None";
+	const int header = GFX_RadarHeaderHeight();
 
-	if (sandworms > 0) {
-		if (Unit_SandwormsHuntHarvesters(NULL)) {
-			threat = "High";
-			threat_fg = 6;
-		} else {
-			threat = "Low";
-		}
+	if (header == 0) {
+		char text[32];
+		snprintf(text, sizeof(text), "Worm Threat: %s", threat);
+
+		GUI_DrawText_Wrapper("", 0, 0, 0xF, 0, 0x31); /* Select the font. */
+
+		/* Smaller than usual to hide little of the map, but in whole pixels. */
+		const float max_width = SIDEBAR_WIDTH - 16 - 4;
+		const int width = Font_GetStringWidth(text);
+		float scale = max(1.0f, floorf(sidebar->scalex * 0.75f)) / sidebar->scalex;
+
+		if (width * scale > max_width)
+			scale = max_width / width;
+
+		Video_BeginScaled((16 + SIDEBAR_WIDTH - width * scale) / 2, sidebar->height - 64 + 2, scale);
+		GUI_DrawText_Wrapper("%s", 0, 0, high ? 6 : 0xF, 0, 0x31, text);
+		Video_EndScaled();
+		return;
 	}
 
-	const int x = menubar->width - 142;
-	char tithe_text[48];
-	bool tithe_alert = false;
+	const int x1 = 16, x2 = SIDEBAR_WIDTH;
+	const int y1 = sidebar->height - 64 - header, y2 = y1 + header;
 
-	/* What the next Sardaukar pickup will take; when it is, the purple marks show. */
-	if (Tithe_GetStatusText(tithe_text, sizeof(tithe_text), &tithe_alert))
-		GUI_DrawText_Wrapper("%s", x, 5, tithe_alert ? 6 : 29, 0, 0x211, tithe_text);
-	GUI_DrawText_Wrapper("Worm Threat: %s", x - 127, 5, threat_fg, 0, 0x211, threat);
+	/* The plate, of the same metal as the menu bar. */
+	Video_SetClippingArea(x1 * sidebar->scalex, y1 * sidebar->scaley,
+			(x2 - x1) * sidebar->scalex, header * sidebar->scaley);
+	Video_DrawCPSSpecial(CPS_MENUBAR_MIDDLE, houseID, x1 - 40, y1 - 2);
+	Video_SetClippingArea(0, 0, TRUE_DISPLAY_WIDTH, TRUE_DISPLAY_HEIGHT);
 
-	/* The time of day: a sun or moon, and a bar for the whole day with a marker,
-	 * and purple marks where the spice tax will be collected.
-	 */
-	if (DayNight_Active()) {
-		const int ix = x - 100 - 180;
+	Prim_FillRect_RGBA(x1, y1, x2, y1 + 1, 252, 208, 124, 255);
+	Prim_FillRect_RGBA(x1, y1, x1 + 1, y2 - 1, 252, 208, 124, 255);
+	Prim_FillRect_RGBA(x1, y2 - 2, x2, y2 - 1, 124, 80, 0, 255);
+	Prim_FillRect_RGBA(x1, y2 - 1, x2, y2, 32, 20, 4, 255);
 
-		DayNight_DrawIndicator(ix, 4);
-	}
+	/* In whole pixels, as large as fits. */
+	const char *label = "Worm Threat";
+	const int house = (houseID == g_playerHouseID && g_gameConfig.houseColorPalette < 6)
+		? g_gameConfig.houseColorPalette : houseID;
+
+	GUI_DrawText_Wrapper("", 0, 0, 12, 0, 0x11); /* Select the font. */
+
+	const int label_w = Font_GetStringWidth(label);
+	const int box_w = Font_GetStringWidth("High") + 6;
+	const float scale = clamp(1.0f, floorf((x2 - x1 - 6) * sidebar->scalex / (label_w + box_w)), floorf(sidebar->scalex * 0.75f)) / sidebar->scalex;
+
+	/* The level, in a box like that of the credits; red when it is high. */
+	const float bx1 = floorf(x2 - 2 - box_w * scale), bx2 = x2 - 1;
+	const float by1 = y1 + 2, by2 = y2 - 3;
+
+	Prim_FillRect_RGBA(bx1, by1, bx2, by2, 88, 52, 0, 255);
+	Prim_FillRect_RGBA(bx1 + 0.5f, by1 + 0.5f, bx2, by2, 252, 208, 124, 255);
+	if (high)
+		Prim_FillRect_RGBA(bx1 + 0.5f, by1 + 0.5f, bx2 - 0.5f, by2 - 0.5f, 192, 28, 8, 255);
+	else
+		Prim_FillRect_RGBA(bx1 + 0.5f, by1 + 0.5f, bx2 - 0.5f, by2 - 0.5f, 224, 152, 20, 255);
+
+	const float ty = floorf(((by1 + by2 - g_fontCurrent->height * scale) / 2) * sidebar->scaley + 0.5f) / sidebar->scaley;
+
+	Video_BeginScaled(floorf((x1 + 1 + bx1 - label_w * scale) / 2 * sidebar->scalex + 0.5f) / sidebar->scalex, ty, scale);
+	GUI_DrawText_Wrapper("%s", 0, 0, 144 + 16 * house + 2, 0, 0x11, label);
+	Video_EndScaled();
+
+	Video_BeginScaled(floorf((bx1 + bx2 - Font_GetStringWidth(threat) * scale) / 2 * sidebar->scalex + 0.5f) / sidebar->scalex, ty, scale);
+	GUI_DrawText_Wrapper("%s", 0, 0, high ? 0xF : 12, 0, 0x11, threat);
+	Video_EndScaled();
 }
 
 void
@@ -194,6 +338,13 @@ MenuBar_Draw(enum HouseType houseID)
 
 	/* MenuBar. */
 	A5_UseTransform(SCREENDIV_MENUBAR);
+
+	/* Without a status bar, only its bottom edge shows, as a ledge below the bar;
+	 * the rest of it is covered.
+	 */
+	for (int x = menubar->width - 425; g_floating_log && x + 425 - 1 >= 0; x -= 425) {
+		Video_DrawCPSSpecial(CPS_STATUSBAR_MIDDLE, houseID, x, 17 - 18);
+	}
 
 	for (int x = menubar->width - 136; x + 320 - 1 >= 184; x -= 320) {
 		Video_DrawCPSSpecial(CPS_MENUBAR_MIDDLE, houseID, x, 0);
@@ -221,28 +372,30 @@ MenuBar_Draw(enum HouseType houseID)
 
 	Video_SetClippingArea(0, menubar->scaley * 4, TRUE_DISPLAY_WIDTH, menubar->scaley * 9);
 	GUI_DrawCredits(g_playerHouse->credits, (g_playerCredits == 0xFFFF) ? 2 : 1, ceil(TRUE_DISPLAY_WIDTH / menubar->scalex));
-	MenuBar_DrawUnitCounters(menubar);
 	if (g_floating_log)
 		GUI_DisplayText(NULL, -1);   /* The messages float over the viewport instead. */
 	else
 		GUI_DrawStatusBarText(statusbar->xBase, statusbar->yBase);
 
 	Video_SetClippingArea(0, 0, TRUE_DISPLAY_WIDTH, TRUE_DISPLAY_HEIGHT);
+	MenuBar_DrawTax(menubar, houseID);
 
 	/* SideBar. */
 	A5_UseTransform(SCREENDIV_SIDEBAR);
 
-	for (int y = sidebar->height - 85 - 52; y + 52 - 1 >= 17; y -= 52) {
+	for (int y = sidebar->height - GFX_RadarHeaderHeight() - 85 - 52; y + 52 - 1 >= 17; y -= 52) {
 		Video_DrawCPSSpecial(CPS_SIDEBAR_MIDDLE, houseID, 0, y);
 	}
 
 	Video_DrawCPSSpecial(CPS_SIDEBAR_TOP, houseID, 0, 0);
-	Video_DrawCPSSpecial(CPS_SIDEBAR_BOTTOM, houseID, 0, sidebar->height - 85);
-	Prim_FillRect_i(16, sidebar->height - 64, 80, sidebar->height, 0);
+	Video_DrawCPSSpecial(CPS_SIDEBAR_BOTTOM, houseID, 0, sidebar->height - GFX_RadarHeaderHeight() - 85);
+	Prim_FillRect_i(16, sidebar->height - GFX_RadarHeaderHeight() - 64, SIDEBAR_WIDTH, sidebar->height, 0);
 
 	if (!MenuBar_DrawRadarAnimation()) {
 		GUI_Widget_Viewport_RedrawMap();
 	}
+
+	MenuBar_DrawWormThreat(sidebar, houseID);
 
 	A5_UseTransform(prev_transform);
 }
@@ -282,7 +435,7 @@ MenuBar_PrepareModalMessage(enum ShapeID shapeID)
 
 	GUI_DrawText_Wrapper(NULL, 0, 0, 0, 0, 0x22);
 
-	const int padding = (shapeID == SHAPE_INVALID) ? 2*8 : 7*8;
+	const int padding = (shapeID == SHAPE_INVALID) ? 2*8 : 9*8;
 	const int lines
 		= GUI_SplitText(s_modal_message_buf, w->width - padding - 6, '\r');
 
@@ -330,8 +483,8 @@ MenuBar_DrawModalMessage(void)
 	GUI_DrawText_Wrapper(NULL, 0, 0, 0, 0, 0x22);
 
 	if (s_modal_message_shapeID != SHAPE_INVALID) {
-		Shape_Draw(s_modal_message_shapeID, 7, 8, WINDOWID_MODAL_MESSAGE, 0x4000);
-		GUI_DrawText(s_modal_message_buf, w->xBase + 5*8, w->yBase + 8,
+		Video_DrawShapePreview(s_modal_message_shapeID, w->xBase + 7, w->yBase + 8, 48, 32);
+		GUI_DrawText(s_modal_message_buf, w->xBase + 8*8, w->yBase + 8,
 				w->fgColourBlink, 0);
 	} else {
 		GUI_DrawText(s_modal_message_buf, w->xBase + 1*8, w->yBase + 8,
@@ -626,6 +779,7 @@ static const struct GameControl {
 	{ 1, 1, 23, 33, CONTROLS_SMALL_W,   0, STR_HINTS_ARE,  NULL },
 	{ 1, 2, 60, 70, CONTROLS_SMALL_W,   0, STR_NULL, "Health bars" },
 	{ 1, 3, 64, 74, CONTROLS_SMALL_W,   0, STR_NULL, "Unit target lines" },
+	{ 1, 4, 63, 73, CONTROLS_SMALL_W,   0, STR_NULL, "Squad corpses" },
 
 	{ 2, 0, 40, 50, CONTROLS_W,         0, STR_NULL, "Control style" },
 	{ 2, 1, 41, 51, CONTROLS_W,         0, STR_NULL, "Mouse wheel" },
@@ -636,13 +790,12 @@ static const struct GameControl {
 	{ 3, 0, 45,  0, 0,                115, STR_NULL, "Menubar scale" },
 	{ 3, 1, 46,  0, 0,                116, STR_NULL, "Sidebar scale" },
 	{ 3, 2, 47,  0, 0,                117, STR_NULL, "Viewport scale" },
-	{ 3, 3, 66, 76, CONTROLS_SMALL_W,   0, STR_NULL, "FPS counter" },
-	{ 3, 4, 67, 77, CONTROLS_SMALL_W,   0, STR_NULL, "Message log" },
+	{ 3, 3, 67, 77, CONTROLS_SMALL_W,   0, STR_NULL, "Message log" },
 
 	{ 4, 0, 68, 78, CONTROLS_W,         0, STR_NULL, "3D unit models" },
 	{ 4, 1, 61, 71, CONTROLS_SMALL_W,   0, STR_NULL, "Hi-res overlays" },
 	{ 4, 2, 62, 72, CONTROLS_SMALL_W,   0, STR_NULL, "Smooth units" },
-	{ 4, 3, 63, 73, CONTROLS_SMALL_W,   0, STR_NULL, "Squad corpses" },
+	{ 4, 3, 69, 79, CONTROLS_SMALL_W,   0, STR_NULL, "Detailed terrain" },
 	{ 4, 4, 48, 58, CONTROLS_SMALL_W,   0, STR_NULL, "Hardware effects" }, /* Only with OpenGL. */
 
 	{ 5, 0, 25, 35, CONTROLS_W,         0, STR_NULL, "House colour" },
@@ -1227,7 +1380,7 @@ MenuBar_TickGameControls(void)
 			}
 			AudioA5_ReloadRadioVoices();
 			break;
-		case 0x8000 | 76: g_show_fps = !g_show_fps; break;
+		case 0x8000 | 79: g_detailed_terrain = !g_detailed_terrain; break;
 		case 0x8000 | 78: /* 3D unit models: off, smooth, voxel. */
 			w = GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, 78);
 			HDModels_SetMode((HDModels_GetMode() + ((w->state.buttonState & 0x04) ? 1 : HD_MODELS_NUM_MODES - 1)) % HD_MODELS_NUM_MODES);

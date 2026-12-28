@@ -47,7 +47,7 @@ A5_InitScreenDiv(ALLEGRO_BITMAP *parent, enum ScreenDivID divID,
 	div->x = x1;
 	div->y = y1;
 	div->width = ceil(w / div->scalex);
-	div->height = ceil(h / div->scaley);
+	div->height = ceil(h / div->scaley - 0.001f);
 
 	al_destroy_bitmap(s_transform[divID]);
 	s_transform[divID] = al_create_sub_bitmap(parent, x1, y1 + GFX_ScreenShake_Offset(), w, h);
@@ -79,8 +79,8 @@ A5_SetMenuAlignLeft(bool left)
 
 static bool s_menuCompact;
 
-/* Draw the menu screen at about half its size, in the middle of the window,
- * for the in-game options.  In whole steps, so that the text stays sharp.
+/* Draw the menu screen at a bit over half its size, in the middle of the window,
+ * for the in-game options.
  */
 void
 A5_SetMenuCompact(bool compact)
@@ -134,7 +134,7 @@ A5_InitTransform(bool screen_size_changed)
 		float menu_scale = scale;
 
 		if (s_menuCompact) {
-			menu_scale = min(scale, max(2.0f, floorf(scale / 2 + 0.5f)));
+			menu_scale = min(scale, 1.2f * max(2.0f, floorf(scale / 2 + 0.5f)));
 			offx = (TRUE_DISPLAY_WIDTH - menu_scale * SCREEN_WIDTH) / 2;
 			offy = (TRUE_DISPLAY_HEIGHT - menu_scale * pixel_aspect_ratio * SCREEN_HEIGHT) / 2;
 		}
@@ -178,7 +178,7 @@ A5_InitTransform(bool screen_size_changed)
 
 	ScreenDiv *sidebar = &g_screenDiv[SCREENDIV_SIDEBAR];
 	A5_InitScreenDiv(target, SCREENDIV_SIDEBAR,
-			TRUE_DISPLAY_WIDTH - sidebar->scalex * 80.0f, menubar->scaley * menubar->height,
+			TRUE_DISPLAY_WIDTH - sidebar->scalex * SIDEBAR_WIDTH, menubar->scaley * menubar->height,
 			TRUE_DISPLAY_WIDTH, TRUE_DISPLAY_HEIGHT);
 
 	A5_InitScreenDiv(target, SCREENDIV_VIEWPORT,

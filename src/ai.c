@@ -346,7 +346,7 @@ StructureAI_GetBuildable(const Structure *s)
 	if (s->o.type == STRUCTURE_STARPORT) {
 	} else if (s->o.type == STRUCTURE_CONSTRUCTION_YARD) {
 		for (enum StructureType i = STRUCTURE_PALACE; i < STRUCTURE_MAX; i++) {
-			if (Structure_GetAvailable_ConstructionYard(s, i) > 0)
+			if (!Structure_IsSlab(i) && Structure_GetAvailable_ConstructionYard(s, i) > 0)
 				ret |= (1 << i);
 		}
 	} else {
@@ -935,7 +935,7 @@ HarvesterEscort_Dispatch(const HarvesterEscort *e)
 			for (const Structure *s = Structure_FindFirst(&find, e->attackerHouseID, STRUCTURE_INVALID);
 					s != NULL;
 					s = Structure_FindNext(&find)) {
-				if (s->o.type == STRUCTURE_WALL || s->o.type == STRUCTURE_SLAB_1x1 || s->o.type == STRUCTURE_SLAB_2x2)
+				if (Structure_SharesPoolElement(s->o.type))
 					continue;
 
 				const int distance = Tile_GetDistanceRoundedUp(guard->o.position, s->o.position);

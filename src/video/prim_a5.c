@@ -121,6 +121,44 @@ Prim_FillRect_RGBA(float x1, float y1, float x2, float y2,
 	al_draw_filled_rectangle(x1, y1, x2, y2, al_map_rgba(r, g, b, alpha));
 }
 
+/* A pixel-art ellipse, a row of whole pixels at a time, but all of the rows in one go:
+ * the lights of the night are made of thousands of rows.
+ */
+void
+Prim_FillEllipseRows_RGBA(float cx, float cy, float rx, float ry,
+		unsigned char r, unsigned char g, unsigned char b, unsigned char alpha)
+{
+	enum { MAX_ROWS = 256 };
+	static ALLEGRO_VERTEX v[6 * MAX_ROWS];
+	const ALLEGRO_COLOR c = al_map_rgba(r, g, b, alpha);
+	const int rows = (int)(ry * 2.0f + 0.5f);
+	const float top = floorf(cy - ry);
+	int num = 0;
+
+	for (int row = 0; row < rows; row++) {
+		const float dy = (row + 0.5f - ry) / ry;
+		const float half = rx * sqrtf(fmaxf(0.0f, 1.0f - dy * dy));
+
+		if (half < 0.5f)
+			continue;
+
+		const float x1 = floorf(cx - half), x2 = floorf(cx + half);
+		const float y1 = top + row, y2 = y1 + 1.0f;
+		const float corners[6][2] = { { x1, y1 }, { x2, y1 }, { x2, y2 }, { x1, y1 }, { x2, y2 }, { x1, y2 } };
+
+		for (int i = 0; i < 6; i++)
+			v[num++] = (ALLEGRO_VERTEX){ .x = corners[i][0], .y = corners[i][1], .z = 0.0f, .color = c };
+
+		if (num == 6 * MAX_ROWS) {
+			al_draw_prim(v, NULL, NULL, 0, num, ALLEGRO_PRIM_TRIANGLE_LIST);
+			num = 0;
+		}
+	}
+
+	if (num > 0)
+		al_draw_prim(v, NULL, NULL, 0, num, ALLEGRO_PRIM_TRIANGLE_LIST);
+}
+
 void
 Prim_SetAdditive(bool additive)
 {
@@ -484,4 +522,33 @@ Prim_FillTriangle_RGBA(float x1, float y1, float x2, float y2, float x3, float y
 		unsigned char r, unsigned char g, unsigned char b, unsigned char alpha)
 {
 	al_draw_filled_triangle(x1, y1, x2, y2, x3, y3, al_map_rgba(r, g, b, alpha));
+}
+
+/* A ring in equal parts of different colours, clockwise from the top. */
+void
+Prim_FillRing_RGB(float cx, float cy, float r1, float r2, unsigned char (*rgb)[3], int num)
+{
+	enum { MAX_PARTS = 128 };
+	ALLEGRO_VERTEX v[6 * MAX_PARTS];
+	int n = 0;
+
+	for (int i = 0; i < num && i < MAX_PARTS; i++) {
+		const ALLEGRO_COLOR c = al_map_rgb(rgb[i][0], rgb[i][1], rgb[i][2]);
+		const float a = 2.0f * ALLEGRO_PI * i / num;
+		const float b = 2.0f * ALLEGRO_PI * (i + 1) / num;
+		const float x[4] = { cx + r1 * sinf(a), cx + r2 * sinf(a), cx + r2 * sinf(b), cx + r1 * sinf(b) };
+		const float y[4] = { cy - r1 * cosf(a), cy - r2 * cosf(a), cy - r2 * cosf(b), cy - r1 * cosf(b) };
+		static const int corner[6] = { 0, 1, 2, 0, 2, 3 };
+
+		for (int k = 0; k < 6; k++, n++) {
+			v[n].x = x[corner[k]];
+			v[n].y = y[corner[k]];
+			v[n].z = 0.0f;
+			v[n].u = 0.0f;
+			v[n].v = 0.0f;
+			v[n].color = c;
+		}
+	}
+
+	al_draw_prim(v, NULL, NULL, 0, n, ALLEGRO_PRIM_TRIANGLE_LIST);
 }

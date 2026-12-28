@@ -19,7 +19,6 @@ typedef struct DisplayMode {
 extern enum GraphicsDriver g_graphics_driver;
 extern bool g_gl_post_fx;     /* [graphics] gl_post_fx (default on): GLSL post-processing of the final frame. */
 extern bool g_hardware_effects; /* [graphics] hardware_effects (default on): procedural explosions and smoke.  OpenGL only. */
-extern bool g_show_fps;        /* [graphics] show_fps (default on): frame rate and slowest frame, top left.  F10 toggles it. */
 extern bool VideoA5_HardwareEffectsAvailable(void); /* True with the OpenGL driver. */
 extern bool VideoA5_HardwareEffectsActive(void);    /* Available and enabled. */
 extern bool g_gl_post_fx_cli; /* From --gl-post. */
@@ -28,7 +27,6 @@ extern bool g_gl_post_fx_off_cli; /* From --no-gl-post. */
 extern bool VideoA5_Init(void);
 extern void VideoA5_Uninit(void);
 extern void VideoA5_ToggleFullscreen(void);
-extern void VideoA5_ToggleFPS(void);
 extern void VideoA5_CaptureScreenshot(void);
 extern void VideoA5_Tick(void);
 
@@ -36,11 +34,18 @@ extern void VideoA5_InitSprites(void);
 extern void VideoA5_DisplayFound(void);
 extern void VideoA5_DrawCPS(enum SearchDirectory dir, const char *filename);
 extern void VideoA5_DrawCPSFill(enum SearchDirectory dir, const char *filename);
+extern int  VideoA5_GetMentatExtraWidth(void);
+extern int  VideoA5_GetMentatScreenTop(void);
+extern int  VideoA5_GetMentatScreenHeight(void);
+extern void VideoA5_DrawMentatFront(const char *filename);
+extern bool VideoA5_DrawMentatPart(const char *filename, enum ShapeID first, int part, int x, int y);
 extern void VideoA5_DrawCPSCoordinates(enum SearchDirectory dir, const char *filename, int dx, int dy);
 extern void VideoA5_DrawCPSRegion(enum SearchDirectory dir, const char *filename, int sx, int sy, int dx, int dy, int w, int h);
 extern void VideoA5_DrawCPSSpecial(enum CPSID cpsID, enum HouseType houseID, int x, int y);
 extern void VideoA5_DrawCPSSpecialScale(enum CPSID cpsID, enum HouseType houseID, int x, int y, float scale);
 extern void VideoA5_DrawIcon(uint16 iconID, enum HouseType houseID, int x, int y);
+extern bool VideoA5_IconIsOpen(uint16 iconID);
+extern void VideoA5_DrawOpenIcon(uint16 iconID, enum HouseType houseID, int x, int y);
 extern void VideoA5_DrawIconAlpha(uint16 iconID, int x, int y, unsigned char alpha);
 extern void VideoA5_DrawRectCross(int x1, int y1, int w, int h, unsigned char c);
 extern void VideoA5_DrawShape(enum ShapeID shapeID, enum HouseType houseID, int x, int y, int flags);
@@ -56,6 +61,16 @@ extern void VideoA5_DrawShapeTint(enum ShapeID shapeID, int x, int y, unsigned c
 extern void VideoA5_DrawChar(unsigned char c, const uint8 *pal, int x, int y);
 extern void VideoA5_DrawCharAlpha(unsigned char c, const uint8 *pal, int x, int y, unsigned char alpha);
 extern bool VideoA5_DrawWSA(void *wsa, int frame, int sx, int sy, int dx, int dy, int w, int h);
+extern bool VideoA5_DrawWSAWide(void *wsa, int frame, int w, int h, int dx, int dy, int dw, int dh);
+extern int VideoA5_PreviewWidth(void);
+extern int VideoA5_PreviewHeight(void);
+extern bool VideoA5_DrawPreview(const char *name, float x, float y, float w, float h, float brightness);
+extern bool VideoA5_DrawHiresPreview(const char *name, float x, float y, float w, float h);
+extern bool VideoA5_IsHouseFilm(const char *name);
+extern void VideoA5_DrawShapePreview(enum ShapeID shapeID, float x, float y, float w, float h);
+extern void VideoA5_DrawCreditsBox(int x, int cells);
+extern void VideoA5_BeginScaled(float x, float y, float scale);
+extern void VideoA5_EndScaled(void);
 extern void VideoA5_DrawWSAStatic(int frame, int x, int y);
 extern void VideoA5_RebuildPlayerHouse(void);
 extern void VideoA5_GetHouseRamp(enum HouseType houseID, unsigned char ramp[7][3]);  /* The seven colours its sprites are drawn in. */

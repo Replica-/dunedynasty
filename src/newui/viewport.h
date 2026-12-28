@@ -14,6 +14,7 @@ extern void Viewport_Hotkey(enum SquadID squad);
 extern void Viewport_NextBuilding(void);
 extern void Viewport_FocusOnStructure(const struct Structure *s);
 extern void Viewport_Homekey(void);
+extern bool Viewport_IsOpenBuilding(uint16 packed, uint16 iconID, bool hasStructure);
 extern void Viewport_DrawTiles(void);
 extern void Viewport_DrawTileFog(void);
 extern void Viewport_DrawSandworm(const Unit *u);

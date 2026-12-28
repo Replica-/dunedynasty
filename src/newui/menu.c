@@ -851,7 +851,7 @@ Briefing_Draw(enum MenuAction curr_menu, MentatState *mentat)
 	const enum MentatID mentatID = (curr_menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : g_table_houseInfo[g_playerHouseID].mentat;
 
 	Mentat_DrawBackground(mentatID);
-	MentatBriefing_DrawWSA(mentat);
+	MentatBriefing_DrawWSA(mentat, Video_GetMentatScreenTop(), 184 + Video_GetMentatExtraWidth(), Video_GetMentatScreenHeight());
 	Mentat_Draw(mentatID);
 
 	if (mentat->state == MENTAT_SHOW_TEXT || mentat->state == MENTAT_SECURITY_INCORRECT) {
@@ -886,6 +886,9 @@ Briefing_Loop(enum MenuAction curr_menu, enum HouseType houseID, MentatState *me
 		const int64_t dt = curr_ticks - mentat->wsa_timer;
 		mentat->wsa_timer = curr_ticks + dt % 7;
 		mentat->wsa_frame += dt / 7;
+		redraw = true;
+	} else if (Video_IsHouseFilm(mentat->wsa_name)) {
+		/* The planet turns smoothly. */
 		redraw = true;
 	}
 

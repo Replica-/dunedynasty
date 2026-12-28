@@ -628,7 +628,7 @@ Sandstorm_Tick(void)
 	for (Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_INVALID);
 			s != NULL;
 			s = Structure_FindNext(&find)) {
-		if (s->o.type == STRUCTURE_SLAB_1x1 || s->o.type == STRUCTURE_SLAB_2x2 || s->o.type == STRUCTURE_WALL)
+		if (Structure_SharesPoolElement(s->o.type))
 			continue;
 
 		const StructureInfo *si = &g_table_structureInfo[s->o.type];

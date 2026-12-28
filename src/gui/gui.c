@@ -29,6 +29,7 @@
 #include "../file.h"
 #include "../gfx.h"
 #include "../hdmodels.h"
+#include "../terrain.h"
 #include "../house.h"
 #include "../ini.h"
 #include "../input/input.h"
@@ -1714,8 +1715,8 @@ GUI_String_Get_ByIndex(int16 stringID)
 			if (g_radio_voice_set == RADIO_VOICES_KOKORO) return "Kokoro";
 			return "Both";
 
-		case -76: onoff = g_show_fps; break;
 		case -77: onoff = g_floating_log; break;
+		case -79: onoff = g_detailed_terrain; break;
 		case -78:
 			if (HDModels_GetMode() == HD_MODELS_SMOOTH) return "Smooth";
 			if (HDModels_GetMode() == HD_MODELS_VOXEL) return "Voxel";

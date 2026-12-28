@@ -24,6 +24,15 @@ enum AspectRatioCorrection {
 	ASPECT_RATIO_CORRECTION_AUTO
 };
 
+enum {
+	/* The side bar is wider than in the original game, for two columns of
+	 * pictures in the construction list.
+	 */
+	SIDEBAR_WIDTH_ORIGINAL  = 80,
+	SIDEBAR_WIDTH           = 102,  /* Wider by two twists (of 11) of the rope in its frame. */
+	RADAR_HEADER_HEIGHT     = 13    /* One twist of the rope in the pillar next to it. */
+};
+
 enum ScreenDivID {
 	SCREENDIV_MAIN = 0,
 	SCREENDIV_MENU = 1,
@@ -42,6 +51,7 @@ typedef struct ScreenDiv {
 	int width, height;
 } ScreenDiv;
 
+extern int GFX_RadarHeaderHeight(void);
 extern int TRUE_DISPLAY_WIDTH;
 extern int TRUE_DISPLAY_HEIGHT;
 extern enum AspectRatioCorrection g_aspect_correction;

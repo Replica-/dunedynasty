@@ -199,3 +199,29 @@ Map_Save2(FILE *fp)
 
 	return true;
 }
+
+/* Which buildings stand on concrete, a byte for each tile. */
+bool
+Map_Load3(FILE *fp, uint32 length)
+{
+	uint8 onSlab[MAP_SIZE_MAX * MAP_SIZE_MAX];
+
+	if (length != sizeof(onSlab) || fread(onSlab, sizeof(onSlab), 1, fp) != 1)
+		return false;
+
+	for (int i = 0; i < MAP_SIZE_MAX * MAP_SIZE_MAX; i++)
+		g_mapOnSlab[i] = (onSlab[i] != 0);
+
+	return true;
+}
+
+bool
+Map_Save3(FILE *fp)
+{
+	uint8 onSlab[MAP_SIZE_MAX * MAP_SIZE_MAX];
+
+	for (int i = 0; i < MAP_SIZE_MAX * MAP_SIZE_MAX; i++)
+		onSlab[i] = g_mapOnSlab[i] ? 1 : 0;
+
+	return fwrite(onSlab, sizeof(onSlab), 1, fp) == 1;
+}

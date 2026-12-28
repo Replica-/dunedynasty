@@ -5,6 +5,7 @@
  * fade out after a while, and when the list is full the oldest is already half gone.
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,14 +17,15 @@
 #include "gui/gui.h"
 #include "timer/timer.h"
 #include "video/prim.h"
+#include "video/video.h"
 
 #define MAX_ENTRIES 5
 #define STORED 16
 #define LIFE_TICKS (16 * 60)
 #define FADE_TICKS (4 * 60)         /* The last of its life, it fades. */
 #define SAME_TICKS (3 * 60)         /* The same message again within this is not added. */
-#define TEXT_STYLE 0x22
-#define LINE_H 10
+#define TEXT_STYLE 0x31             /* Small, with a black outline, as in the side bar. */
+#define LINE_H 9
 
 bool g_floating_log = true;
 
@@ -41,7 +43,8 @@ static bool s_muted;
 float
 MsgLog_MenubarHeight(void)
 {
-	return g_floating_log ? 17.0f : 40.0f;
+	/* 17 for the bar and 5 for the ledge below it, or 23 for the status bar. */
+	return g_floating_log ? 22.0f : 40.0f;
 }
 
 void
@@ -125,8 +128,14 @@ MsgLog_Draw(void)
 
 	A5_UseTransform(SCREENDIV_HUD);
 
-	const int x = 6;
-	const int y = (int)(viewport->y / hud->scaley) + 5;
+	/* The size of the writing in the side bar, in whole pixels, which keep the letters even. */
+	const float scale = fmaxf(1.0f, floorf(g_screenDiv[SCREENDIV_SIDEBAR].scalex * 0.75f + 0.5f));
+
+	Video_BeginScaled(floorf(6.0f * hud->scalex) / hud->scalex,
+			floorf(viewport->y + 5.0f * hud->scaley) / hud->scaley, scale / hud->scalex);
+
+	const int x = 0;
+	const int y = 0;
 	char line[MAX_ENTRIES][16];
 	int width = 0;
 	float peak = 0.0f;
@@ -151,12 +160,13 @@ MsgLog_Draw(void)
 		const unsigned char a = (unsigned char)(255.0f * alpha[i]);
 		const int ly = y + i * LINE_H;
 
-		GUI_DrawText_Wrapper(NULL, 0, 0, 29, 0, TEXT_STYLE);
+		GUI_DrawText_Wrapper(NULL, 0, 0, 16, 0, TEXT_STYLE);
 		GUI_DrawTextAlpha(line[i], x, ly, a);
 
 		GUI_DrawText_Wrapper(NULL, 0, 0, 15, 0, TEXT_STYLE);
 		GUI_DrawTextAlpha(shown[i]->text, x + Font_GetStringWidth(line[i]), ly, a);
 	}
 
+	Video_EndScaled();
 	A5_UseTransform(old_div);
 }

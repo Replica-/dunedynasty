@@ -161,7 +161,10 @@ void GUI_Widget_TextButton2_Draw(Widget *w)
 	width     = w->width;
 	height    = w->height;
 
-	Prim_DrawBorder(positionX, positionY, width, height, 1, true, true, buttonDown ? 0 : 1);
+	const bool thin = (w->div == SCREENDIV_SIDEBAR && ActionPanel_HasLargePortrait());
+
+	if (!thin)
+		Prim_DrawBorder(positionX, positionY, width, height, 1, true, true, buttonDown ? 0 : 1);
 
 	colour = 0xF;
 	if (w->flags.invisible) {
@@ -183,14 +186,12 @@ void GUI_Widget_TextButton2_Draw(Widget *w)
 		positionY++;
 	}
 
-	GUI_DrawText_Wrapper(
-		String_Get_ByIndex(stringID),
-		positionX + width / 2,
-		positionY,
-		colour,
-		0,
-		0x121
-	);
+	if (thin) {
+		ActionPanel_DrawButton(w, String_Get_ByIndex(stringID), colour);
+	} else {
+		GUI_DrawText_Wrapper(String_Get_ByIndex(stringID),
+				positionX + width / 2, positionY, colour, 0, 0x121);
+	}
 
 	GUI_Widget_SetShortcuts(w);
 
@@ -442,7 +443,7 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 			default: break;
 		}
 
-		if (stringID != STR_NULL) {
+		if (stringID != STR_NULL && !ActionPanel_HasLargePortrait()) {
 			const WidgetInfo *wi = &g_table_gameWidgetInfo[GAME_WIDGET_NAME];
 
 			GUI_DrawText_Wrapper(String_Get_ByIndex(stringID), wi->offsetX + wi->width/2, wi->offsetY + 1, 29, 0, 0x111);
@@ -484,6 +485,9 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 			default:
 				break;
 		}
+
+		if (stringID != STR_NULL && ActionPanel_HasLargePortrait())
+			ActionPanel_DrawPortraitName(String_Get_ByIndex(stringID));
 
 		/* Unit / Structure */
 		if (actionType == 2 || actionType == 3) {
@@ -619,7 +623,12 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 	}
 
 	if (actionType != 0) {
-		GUI_Widget_Draw(widget24);
+		if (!ActionPanel_HasLargePortrait()) {
+			GUI_Widget_Draw(widget24);
+		} else if (!widget24->flags.invisible) {
+			ActionPanel_DrawRepairUpgradeButton(widget24);
+		}
+
 		GUI_Widget_Draw(widget28);
 		GUI_Widget_Draw(widget2C);
 		GUI_Widget_Draw(widget30);
