@@ -119,6 +119,7 @@ bool Unit_Load(FILE *fp, uint32 length)
 		u->permanentFollow = false;
 		u->detonateAtTarget = false;
 		u->deviationDecremented = false;
+		u->awaitsDiscovery = false;
 		u->squadID = SQUADID_INVALID;
 		u->aiSquad = SQUADID_INVALID;
 	}
@@ -216,11 +217,13 @@ SaveLoad_Unit_ExtraFlags(void *object, uint32 value, bool loading)
 		/* Note: lowest 3 bits used to store deviatedHouse.  That is now stored in the ODUN block. */
 		u->permanentFollow  = (value & 0x80) ? true : false;
 		u->detonateAtTarget = (value & 0x40) ? true : false;
+		u->awaitsDiscovery  = (value & 0x20) ? true : false;
 		return 0;
 	} else {
 		value = 0;
 		if (u->permanentFollow)  value |= 0x80;
 		if (u->detonateAtTarget) value |= 0x40;
+		if (u->awaitsDiscovery)  value |= 0x20;
 		return value;
 	}
 }
@@ -242,6 +245,7 @@ Unit_Load2(FILE *fp, uint32 length)
 		/* Extra data. */
 		u->permanentFollow = ul.permanentFollow;
 		u->detonateAtTarget = ul.detonateAtTarget;
+		u->awaitsDiscovery = ul.awaitsDiscovery;
 		u->squadID = ul.squadID;
 		u->aiSquad = ul.aiSquad;
 	}

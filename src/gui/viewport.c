@@ -24,6 +24,7 @@
 #include "../structure.h"
 #include "../table/widgetinfo.h"
 #include "../tools/coord.h"
+#include "../tracks.h"
 #include "../unit.h"
 #include "../video/video.h"
 #include "../video/video_a5.h"
@@ -41,6 +42,7 @@ void GUI_Widget_Viewport_Draw(void)
 
 	Fog_DrawBackground();
 	Viewport_DrawTiles();
+	Tracks_Draw();
 	Remains_Draw();
 	Thumper_Draw();
 	Fog_Draw();

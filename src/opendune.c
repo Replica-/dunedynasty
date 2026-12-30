@@ -54,6 +54,7 @@ extern int _al_mangled_main(int argc, char **argv);
 #include "input/input.h"
 #include "input/mouse.h"
 #include "map.h"
+#include "replicamode.h"
 #include "mods/multiplayer.h"
 #include "mods/skirmish.h"
 #include "net/net.h"
@@ -656,6 +657,7 @@ int main(int argc, char **argv)
 	/* Debug options: --house <atreides|ordos|harkonnen> --mission <1-9>
 	 * [--region <0-2>] jump straight into a Dune II mission. */
 	const char *cli_colour = NULL;
+	bool startOriginal = false;
 
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--test-deathhand") == 0)
@@ -663,6 +665,9 @@ int main(int argc, char **argv)
 
 		if (strcmp(argv[i], "--test-deathhand-cy") == 0)
 			g_debugTestDeathHand = 2;
+
+		if (strcmp(argv[i], "--original") == 0)
+			startOriginal = true;
 
 		if (strcmp(argv[i], "--test-spice") == 0)
 			g_debugTestSpice = true;
@@ -809,6 +814,10 @@ int main(int argc, char **argv)
 			g_gameConfig.houseColorPalette = HOUSE_COLOUR_CUSTOM;
 		}
 	}
+
+	/* --original: with --house and --mission, by the rules of Dune II. */
+	if (startOriginal)
+		ReplicaMode_Set(false);
 
 	Input_Init();
 

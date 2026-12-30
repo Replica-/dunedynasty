@@ -81,8 +81,11 @@ set(DUNEDYNASTY_SRC_FILES
 	src/airwing.c
 	src/hdmodels.c
 	src/remains.c
+	src/replicamode.c
+	src/autosave.c
 	src/relief.c
 	src/terrain.c
+	src/tracks.c
 	src/thumper.c
 	src/msglog.c
 	src/tithe.c
@@ -125,6 +128,9 @@ set(DUNEDYNASTY_SRC_FILES
 	src/tools/random_starport.c
 	src/tools/random_xorshift.c
 	src/unit.c
+	src/video/conquest_a5.c
+	src/video/hdr_a5.c
+	src/video/pillar_a5.c
 	src/video/prim_a5.c
 	src/video/video_a5.c
 	src/wsa.c

@@ -24,6 +24,7 @@
 #include "net/net.h"
 #include "object.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
@@ -138,7 +139,7 @@ Tithe_Log(const char *fmt, ...)
 static bool
 Tithe_Enabled(void)
 {
-	if (!g_tithe && !g_debugTestTithe)
+	if (!g_replicaMode || (!g_tithe && !g_debugTestTithe))
 		return false;
 
 	/* The money and the frigate are the server's to take and make: single player only. */

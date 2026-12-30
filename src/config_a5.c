@@ -29,6 +29,8 @@
 #include "string.h"
 #include "table/locale.h"
 #include "video/video.h"
+#include "autosave.h"
+#include "video/hdr_a5.h"
 #include "video/video_a5.h"
 
 #define CONFIG_FILENAME "dunedynasty.cfg"
@@ -137,6 +139,7 @@ static const GameOption s_game_option[] = {
 	{ "game",   "language",         CONFIG_LANGUAGE,.d._language = &g_gameConfig.language },
 	{ "game",   "game_speed",       CONFIG_INT_0_4, .d._int = &g_gameConfig.gameSpeed },
 	{ "game",   "hints",            CONFIG_BOOL,    .d._bool = &g_gameConfig.hints },
+	{ "game",   "auto_save",        CONFIG_BOOL,    .d._bool = &g_auto_save },
 	{ "game",   "campaign",         CONFIG_CAMPAIGN,.d._int = &g_campaign_selected },
 	{ "game",   "house_colour",     CONFIG_STRING,  .d._string = g_house_colour },
 
@@ -154,6 +157,7 @@ static const GameOption s_game_option[] = {
 	{ "graphics",   "hardware_effects", CONFIG_BOOL,            .d._bool = &g_hardware_effects },
 	{ "graphics",   "hd_models",        CONFIG_INT_0_4,         .d._int = &g_hd_models },
 	{ "graphics",   "detailed_terrain", CONFIG_BOOL,            .d._bool = &g_detailed_terrain },
+	{ "graphics",   "hdr",              CONFIG_INT_0_4,         .d._int = &g_hdr_mode },
 
 	{ "controls",   "auto_scroll",              CONFIG_BOOL,    .d._bool = &g_gameConfig.autoScroll },
 	{ "controls",   "scroll_speed",             CONFIG_INT_1_16,.d._int = &g_gameConfig.scrollSpeed },

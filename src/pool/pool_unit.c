@@ -13,6 +13,7 @@
 #include "pool_house.h"
 #include "../house.h"
 #include "../opendune.h"
+#include "../replicamode.h"
 #include "../unit.h"
 #include "../scenario.h"
 
@@ -165,7 +166,7 @@ Unit_Allocate(uint16 index, enum UnitType type, enum HouseType houseID)
 
 		// Replica -- WHO CARES ABOUT UNIT MAXES FOR CPU LET THEM BUILD!
 		if ((g_validateStrictIfZero == 0)
-				&& ((h->unitCount >= h->unitCountMax) && (houseID == g_playerHouseID))) {
+				&& ((h->unitCount >= h->unitCountMax) && (!g_replicaMode || houseID == g_playerHouseID))) {
 			if (ui->movementType != MOVEMENT_WINGER
 			 && ui->movementType != MOVEMENT_SLITHER) {
 				return NULL;
@@ -204,12 +205,13 @@ Unit_Allocate(uint16 index, enum UnitType type, enum HouseType houseID)
 	u->route[0]             = 0xFF;
 
 	if (type == UNIT_SANDWORM)
-		u->amount = 2;
+		u->amount = g_replicaMode ? 2 : 3;
 
 	/* ENHANCEMENT -- Introduced variables. */
 	u->permanentFollow      = false;
 	u->detonateAtTarget     = false;
 	u->deviationDecremented = false;
+	u->awaitsDiscovery      = false;
 	u->squadID = SQUADID_INVALID;
 	u->aiSquad = SQUADID_INVALID;
 

@@ -37,7 +37,8 @@ enum PrimBlend {
 	PRIM_BLEND_NORMAL,
 	PRIM_BLEND_ADDITIVE,
 	PRIM_BLEND_REPLACE,
-	PRIM_BLEND_PUNCH
+	PRIM_BLEND_PUNCH,
+	PRIM_BLEND_TINT
 };
 
 extern void Prim_SetBlend(enum PrimBlend mode);

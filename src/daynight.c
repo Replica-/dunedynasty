@@ -21,6 +21,7 @@
 #include "enhancement.h"
 #include "fog.h"
 #include "explosion.h"
+#include "gui/gui.h"
 #include "gui/widget.h"
 #include "house.h"
 #include "map.h"
@@ -31,8 +32,10 @@
 #include "pool/pool_unit.h"
 #include "relief.h"
 #include "sandstorm.h"
+#include "sprites.h"
 #include "structure.h"
 #include "table/widgetinfo.h"
+#include "terrain.h"
 #include "tithe.h"
 #include "timer/timer.h"
 #include "tools/coord.h"
@@ -599,6 +602,91 @@ DN_PaintLight(const Light *l, float darkness)
 	}
 }
 
+/* How much of a tile is sand, 0 to 1, going by what the player has seen of it.  Negative: not seen. */
+static float
+DN_Sandiness(int tx, int ty)
+{
+	if (tx < 0 || ty < 0 || tx >= MAP_SIZE_MAX || ty >= MAP_SIZE_MAX)
+		return -1.0f;
+
+	const uint16 packed = Tile_PackXY(tx, ty);
+
+	if (!Map_IsUnveiledToHouse(g_playerHouseID, packed))
+		return -1.0f;
+
+	switch (Map_GetLandscapeTypeVisible(packed)) {
+		case LST_NORMAL_SAND:
+		case LST_ENTIRELY_DUNE:
+		case LST_PARTIAL_DUNE:
+		case LST_BLOOM_FIELD:
+			return 1.0f;
+
+		/* With the detailed terrain the rock on it is coloured by itself. */
+		case LST_PARTIAL_ROCK:
+			return g_detailed_terrain ? 1.0f : 0.8f;
+
+		case LST_MOSTLY_ROCK:
+			return g_detailed_terrain ? 1.0f : 0.5f;
+
+		/* Less, so that it still stands out. */
+		case LST_SPICE:
+		case LST_THICK_SPICE:
+			return 0.6f;
+
+		default:
+			return 0.0f;
+	}
+}
+
+/* The dark is bluer over sand, and a little warmer over the grey of the rock, so that both
+ * end up the same blue, the rock only darker.  This only colours the darkness layer, so where
+ * a light takes the darkness away the blue goes with it.  It is blended from tile to tile, so
+ * that the edges are not blocky.  Ground that was never seen keeps the plain dark, r,g,b.
+ */
+static void
+DN_TintGround(int w, int h, float night, unsigned char r, unsigned char g, unsigned char b)
+{
+	enum { MAX_COLS = 160, MAX_ROWS = 100 };
+	static float unseen[(MAX_COLS + 1) * (MAX_ROWS + 1)];
+	static float sand[(MAX_COLS + 1) * (MAX_ROWS + 1)];
+
+	const int x0 = Tile_GetPackedX(g_viewportPosition);
+	const int y0 = Tile_GetPackedY(g_viewportPosition);
+	const int cols = (w + g_viewport_scrollOffsetX + TILE_SIZE - 1) / TILE_SIZE;
+	const int rows = (h + g_viewport_scrollOffsetY + TILE_SIZE - 1) / TILE_SIZE;
+
+	if (cols > MAX_COLS || rows > MAX_ROWS)
+		return;
+
+	for (int j = 0; j <= rows; j++) {
+		for (int i = 0; i <= cols; i++) {
+			float hidden = 0.0f, sandy = 0.0f;
+
+			for (int k = 0; k < 4; k++) {
+				const float s = DN_Sandiness(x0 + i - (k & 1), y0 + j - (k >> 1));
+
+				if (s < 0.0f)
+					hidden += 0.25f;
+				else
+					sandy += 0.25f * s;
+			}
+
+			unseen[j * (cols + 1) + i] = hidden;
+			sand[j * (cols + 1) + i] = night * sandy;
+		}
+	}
+
+	/* The layer clips it, so the box is only there to be large enough. */
+	const float x = (float)-g_viewport_scrollOffsetX, y = (float)-g_viewport_scrollOffsetY;
+	const float edge = (float)TILE_SIZE;
+
+	Prim_SetBlend(PRIM_BLEND_TINT);
+	Prim_FillRect_RGBA(0, 0, w, h, 10, 17, 54, (unsigned char)(255.0f * night));
+	Prim_AlphaGrid(cols, rows, sand, x, y, edge, 0, 20, 76, -edge, -edge, w + edge, h + edge);
+	Terrain_DrawRockMask((int)x - TILE_SIZE * x0, (int)y - TILE_SIZE * y0, 10, 17, 54, (unsigned char)(255.0f * night));
+	Prim_AlphaGrid(cols, rows, unseen, x, y, edge, r, g, b, -edge, -edge, w + edge, h + edge);
+}
+
 void
 DayNight_DrawDarkness(void)
 {
@@ -660,6 +748,8 @@ DayNight_DrawDarkness(void)
 
 	if (!Prim_LayerBegin(PRIM_LAYER_DARK, w, h, r, g, b, (unsigned char)darkness))
 		return;
+
+	DN_TintGround(w, h, n * n, r, g, b);   /* Late in the dusk, after the brown of the twilight. */
 
 	/* Each light takes some of the darkness away.  Where they overlap, they blend into one. */
 	Prim_SetBlend(PRIM_BLEND_PUNCH);

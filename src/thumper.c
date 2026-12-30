@@ -23,6 +23,7 @@
 #include "map.h"
 #include "net/server.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_unit.h"
@@ -99,7 +100,7 @@ Thumper_Message(uint8 houseID, const char *text)
 bool
 Thumper_IsDropper(const Unit *u)
 {
-	if (u == NULL)
+	if (!g_replicaMode || u == NULL)
 		return false;
 
 	/* Only the Atreides and the Fremen, who know the desert, use thumpers. */

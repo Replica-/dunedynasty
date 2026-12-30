@@ -37,6 +37,7 @@
 #include "../tile.h"
 #include "../string.h"
 #include "../remains.h"
+#include "../replicamode.h"
 #include "../thumper.h"
 #include "../unit.h"
 
@@ -592,15 +593,17 @@ uint16 Script_Unit_ExplosionMultiple(ScriptEngine *script)
 	/* Death Hand: a quarter of the damage over twice the radius, and the
 	 * blast leaves a toxic cloud behind.
 	 */
-	const uint16 spread = STACK_PEEK(1) * 2;
+	const uint16 spread = STACK_PEEK(1) * (g_replicaMode ? 2 : 1);
+	const uint16 weaker = g_replicaMode ? 4 : 1;
 
-	Map_MakeExplosion(EXPLOSION_DEATH_HAND, u->o.position, Tools_RandomLCG_Range(25, 50) / 4, 0);
+	Map_MakeExplosion(EXPLOSION_DEATH_HAND, u->o.position, Tools_RandomLCG_Range(25, 50) / weaker, 0);
 
 	for (i = 0; i < 7; i++) {
-		Map_MakeExplosion(EXPLOSION_DEATH_HAND, Tile_MoveByRandom(u->o.position, spread, false), Tools_RandomLCG_Range(75, 150) / 4, 0);
+		Map_MakeExplosion(EXPLOSION_DEATH_HAND, Tile_MoveByRandom(u->o.position, spread, false), Tools_RandomLCG_Range(75, 150) / weaker, 0);
 	}
 
-	Explosion_ToxicCloud_Add(u->o.position, spread + 16, u->o.houseID);
+	if (g_replicaMode)
+		Explosion_ToxicCloud_Add(u->o.position, spread + 16, u->o.houseID);
 
 	return 0;
 }
@@ -646,7 +649,7 @@ uint16 Script_Unit_Fire(ScriptEngine *script)
 	distance = Object_GetDistanceToEncoded(&u->o, target);
 
 	/* Replica: a worm only eats a unit on the tile it is on. */
-	if (u->o.type == UNIT_SANDWORM) {
+	if (g_replicaMode && u->o.type == UNIT_SANDWORM) {
 		if (Tile_PackTile(u->o.position) != Tile_PackTile(Tools_Index_GetTile(target))) return 0;
 	} else if ((int16)(ui->fireDistance << 8) < (int16)distance) {
 		return 0;
@@ -672,7 +675,7 @@ uint16 Script_Unit_Fire(ScriptEngine *script)
 	if ((u->o.type == UNIT_TROOPERS || u->o.type == UNIT_TROOPER) && (int16)distance > 512) typeID = UNIT_MISSILE_TROOPER;
 
 	/* Replica: troopers always use their rockets on aircraft; the rockets steer. */
-	if ((u->o.type == UNIT_TROOPERS || u->o.type == UNIT_TROOPER)
+	if (g_replicaMode && (u->o.type == UNIT_TROOPERS || u->o.type == UNIT_TROOPER)
 			&& Tools_Index_GetType(target) == IT_UNIT
 			&& g_table_unitInfo[Tools_Index_GetUnit(target)->o.type].movementType == MOVEMENT_WINGER) typeID = UNIT_MISSILE_TROOPER;
 
@@ -719,12 +722,12 @@ uint16 Script_Unit_Fire(ScriptEngine *script)
 			Unit_UpdateMap(1, u);
 
 			// replica SANDWORM JUST KILL THEM AFTER THEY EAT
-			//if (!enhancement_insatiable_sandworms)
-			u->amount--;
+			if (g_replicaMode || !enhancement_insatiable_sandworms)
+				u->amount--;
 
 			// Replica SANDWORM EAT DELAY: 10 seconds between meals (script ticks
 			// run 12 times a second; it used to be 2000, almost three minutes).
-			script->delay = 120;
+			script->delay = g_replicaMode ? 120 : 12;
 
 			if ((int8)u->amount < 1) {
 				Unit_Server_SetAction(u, ACTION_DIE);
@@ -780,7 +783,7 @@ uint16 Script_Unit_Fire(ScriptEngine *script)
 	u->fireDelay += Tools_Random_256() & 1;
 
 	/* No cooldown between a worm's meals. */
-	if (u->o.type == UNIT_SANDWORM) u->fireDelay = 0;
+	if (g_replicaMode && u->o.type == UNIT_SANDWORM) u->fireDelay = 0;
 
 	Unit_UpdateMap(2, u);
 	Unit_NoteFired(u);
@@ -1051,7 +1054,7 @@ uint16 Script_Unit_GetInfo(ScriptEngine *script)
 	switch (STACK_PEEK(1)) {
 		case 0x00: return u->o.hitpoints * 256 / ui->o.hitpoints;
 		case 0x01: return Tools_Index_IsValid(u->targetMove) ? u->targetMove : 0;
-		case 0x02: return (u->o.type == UNIT_SANDWORM) ? 128 : (ui->fireDistance << 8); /* Worms try to eat within half a tile, but only on their own tile, see Script_Unit_Fire. */
+		case 0x02: return (g_replicaMode && u->o.type == UNIT_SANDWORM) ? 128 : (ui->fireDistance << 8); /* Worms try to eat within half a tile, but only on their own tile, see Script_Unit_Fire. */
 		case 0x03: return u->o.index;
 		case 0x04: return u->orientation[0].current;
 		case 0x05: return u->targetAttack;
@@ -1515,7 +1518,7 @@ uint16 Script_Unit_CalculateRoute(ScriptEngine *script)
 				u->targetMove = 0;
 
 			if (u->o.type == UNIT_SANDWORM) {
-				script->delay = 60;    /* Replica: no way there: a few seconds, not a minute (720), then it thinks again. */
+				script->delay = g_replicaMode ? 60 : 720;    /* Replica: no way there: a few seconds, not a minute (720), then it thinks again. */
 			}
 		}
 	} else {

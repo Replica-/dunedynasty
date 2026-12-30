@@ -53,6 +53,7 @@
 #include "airwing.h"
 #include "msglog.h"
 #include "remains.h"
+#include "replicamode.h"
 #include "tithe.h"
 #include "thumper.h"
 
@@ -392,6 +393,7 @@ typedef struct SandwormProgress {
 	int64_t sleepUntil;     /* Under the sand until then, or 0. */
 	int64_t nextWander;     /* When it may pick a new place to wander to. */
 	bool wandering;         /* Going to a place picked by Unit_Sandworm_Think. */
+	bool opening;           /* Under the sand for the start of the mission. */
 } SandwormProgress;
 
 static SandwormProgress s_wormProgress[UNIT_INDEX_MAX_RAISED];
@@ -399,6 +401,9 @@ static SandwormProgress s_wormProgress[UNIT_INDEX_MAX_RAISED];
 static Unit *Unit_Sandworm_FindTarget(Unit *unit, bool anyRegion);
 static void Unit_Sandworm_Think(Unit *worm);
 static void Unit_Sandworm_WakeUp(void);
+static int64_t Unit_Sandworm_QuietUntil(void);
+static void Unit_Sandworm_KeepQuiet(void);
+static int Unit_Sandworm_CountAsleep(void);
 
 void
 Unit_Sandworm_ResetProgress(void)
@@ -1062,6 +1067,9 @@ Unit_Debug_SetWormRespawnSeconds(int seconds)
 static void
 Unit_SandwormRespawn(void)
 {
+	if (!g_replicaMode)
+		return;
+
 	static int64_t scenarioStart = -1;
 	static bool sawWorms = false;
 	static int64_t respawnAt = 0;
@@ -1084,7 +1092,7 @@ Unit_SandwormRespawn(void)
 	if (g_campaignID < 3)
 		return;
 
-	if (!sawWorms || Unit_SandwormsHuntHarvesters(NULL))
+	if (!sawWorms || Unit_SandwormsHuntHarvesters(NULL) || g_timerGame < Unit_Sandworm_QuietUntil())
 		return;
 
 	if (respawnAt == 0) {
@@ -1129,6 +1137,7 @@ void GameLoop_Unit(void)
 	bool tickDeviation = false;
 
 	Unit_SandwormRespawn();
+	Unit_Sandworm_KeepQuiet();
 	Unit_Sandworm_WakeUp();
 
 	// replica Sandworm create Count the player harvestors on the map and equal them
@@ -1143,8 +1152,10 @@ void GameLoop_Unit(void)
 		s_nextHarvesterWorm = 0;
 	}
 
-	if (harvestor_count > 3 && g_timerGame >= s_nextHarvesterWorm) {
-		const int worm_count = Unit_CountUnits(HOUSE_FREMEN, UNIT_SANDWORM);
+	if (g_replicaMode && harvestor_count > 3 && g_timerGame >= s_nextHarvesterWorm
+			&& g_timerGame >= Unit_Sandworm_QuietUntil()) {
+		/* Not those still waiting to be discovered. */
+		const int worm_count = Unit_CountUnits(HOUSE_FREMEN, UNIT_SANDWORM) - Unit_Sandworm_CountAsleep();
 
 		if (worm_count < harvestor_count) {
 			Unit *unit = Unit_CreateWrapper(HOUSE_FREMEN, UNIT_SANDWORM, 0);
@@ -1232,7 +1243,7 @@ void GameLoop_Unit(void)
 		if (tickMovement) {
 			Unit_MovementTick(u);
 
-			if (u->o.type == UNIT_SANDWORM && u->o.flags.s.allocated) {
+			if (g_replicaMode && u->o.type == UNIT_SANDWORM && u->o.flags.s.allocated) {
 				Unit_Sandworm_CheckStuck(u);
 				Unit_Sandworm_Think(u);
 			}
@@ -1245,7 +1256,10 @@ void GameLoop_Unit(void)
 
 					if (Tools_Index_GetType(u->targetAttack) == IT_UNIT && g_table_unitInfo[Tools_Index_GetUnit(u->targetAttack)->o.type].movementType == MOVEMENT_WINGER) {
 						/* Replica: steer for where the aircraft will be, not where it is. */
-						Airwing_AimBullet(u, false);
+						if (g_replicaMode)
+							Airwing_AimBullet(u, false);
+						else
+							Unit_SetOrientation(u, Tile_GetDirection(u->o.position, Tools_Index_GetTile(u->targetAttack)), false, 0);
 					} else {
 						Unit_SetOrientation(u, Tile_GetDirection(u->o.position, tile), false, 0);
 					}
@@ -1579,9 +1593,15 @@ Unit_Server_SetAction(Unit *u, enum UnitActionType action)
 	 * insatiable sandworms option says (it used to turn ambush into area
 	 * guard).
 	 */
-	if (u->o.type == UNIT_SANDWORM
+	if (g_replicaMode && u->o.type == UNIT_SANDWORM
 			&& (action == ACTION_AMBUSH || action == ACTION_AREA_GUARD || action == ACTION_GUARD))
 		action = ACTION_HUNT;
+
+	/* ENHANCEMENT -- When sandworms are insatiable, change ambush to
+	 * area guard to prevent eating too many units in quick succession.
+	 */
+	if (!g_replicaMode && enhancement_insatiable_sandworms && u->o.type == UNIT_SANDWORM && action == ACTION_AMBUSH)
+		action = ACTION_AREA_GUARD;
 
 	ai = &g_table_actionInfo[action];
 
@@ -1883,7 +1903,7 @@ uint16 Unit_GetTargetUnitPriority(Unit *unit, Unit *target)
 	if (distance != 0) priority = (priority / distance) + 1;
 
 	/* Replica: units that can shoot at aircraft (troopers) see first to one in range. */
-	if (targetInfo->movementType == MOVEMENT_WINGER && distance <= unitInfo->fireDistance)
+	if (g_replicaMode && targetInfo->movementType == MOVEMENT_WINGER && distance <= unitInfo->fireDistance)
 		priority *= 3;
 
 	if (AI_IsBrutalAI(Unit_GetHouseID(unit))) {
@@ -2046,7 +2066,7 @@ void Unit_Remove(Unit *u)
  */
 bool Unit_AI_MayAttackSandworm(enum HouseType houseID, const Unit *worm, bool turret)
 {
-	if (House_IsHuman(houseID)) return true;
+	if (!g_replicaMode || House_IsHuman(houseID)) return true;
 	if (houseID == HOUSE_ATREIDES) return false;
 	if (turret) return true;
 
@@ -2140,10 +2160,10 @@ static uint16 Unit_Sandworm_GetTargetPriority(Unit *unit, Unit *target)
 	 */
 
 	// REPLICA Allow the sandworms to do whatever they want
-	/*if (g_host_type == HOSTTYPE_NONE) {
+	if (!g_replicaMode && g_host_type == HOSTTYPE_NONE) {
 		if (!Map_IsPositionUnveiled(g_playerHouseID, packed))
 			return 0;
-	}*/
+	}
 
 	switch(g_table_unitInfo[target->o.type].movementType) {
 		case MOVEMENT_FOOT:      res = 0x64;   break;
@@ -2174,6 +2194,9 @@ bool Unit_SandwormsHuntHarvesters(Unit **target)
 	PoolFindStruct find;
 	uint16 count = 0;
 	Unit *lastUnit = NULL;
+
+	if (!g_replicaMode)
+		return false;
 
 	/* Replica: every harvester counts, also those unloading in a refinery or
 	 * being carried, which the search skips.  Without them the count kept dropping
@@ -2233,6 +2256,42 @@ Unit_Sandworm_CanReachUnit(const Unit *worm, const Unit *target)
 	return region != 0 && region == Unit_Sandworm_RegionAt(worm->o.position);
 }
 
+/* Whether a human player has explored the ground a unit is on, also when the
+ * fog of war is back over it.  (Not seenByHouses: worms are Fremen, whose
+ * allies see what a worm is next to.)
+ */
+static bool
+Unit_IsOnExploredGround(const Unit *unit)
+{
+	const uint16 packed = Tile_PackTile(unit->o.position);
+
+	for (enum HouseType h = HOUSE_HARKONNEN; h < HOUSE_MAX; h++) {
+		if (!House_Get_ByIndex(h)->flags.used || !House_IsHuman(h))
+			continue;
+
+		if (Map_IsUnveiledToHouse(h, packed))
+			return true;
+	}
+
+	return false;
+}
+
+/* Replica: an AI unit standing guard that no human player has discovered yet.
+ * Worms leave those alone, or the guards of a base are gone before it is found.
+ */
+static bool
+Unit_Sandworm_IsHiddenGuard(const Unit *target)
+{
+	if (!g_replicaMode || House_IsHuman(Unit_GetHouseID(target)))
+		return false;
+
+	if (target->actionID != ACTION_GUARD && target->actionID != ACTION_AREA_GUARD
+			&& target->actionID != ACTION_AMBUSH && target->actionID != ACTION_STOP)
+		return false;
+
+	return !Unit_IsOnExploredGround(target);
+}
+
 /**
  * Replica: whether a worm would go for this unit: one on the map, on sand the
  * worm can get to, and not one of those worms leave alone (keep in step with
@@ -2251,6 +2310,9 @@ Unit_Sandworm_CouldEat(Unit *worm, Unit *target)
 
 	if (Unit_GetHouseID(target) != g_playerHouseID
 			&& (target->actionID == ACTION_AREA_GUARD || target->o.type == UNIT_HARVESTER))
+		return false;
+
+	if (Unit_Sandworm_IsHiddenGuard(target))
 		return false;
 
 	/* On sand, and something a worm eats (not an aircraft, say). */
@@ -2295,6 +2357,7 @@ Unit_Sandworm_FindTarget(Unit *unit, bool anyRegion)
 			u != NULL;
 			u = Unit_FindNext(&find)) {
 
+		if (g_replicaMode) {
 		// Replica units that are not on the map (in a refinery, a carryall, ...) can't be eaten
 		if (u->o.flags.s.isNotOnMap) continue;
 
@@ -2306,8 +2369,11 @@ Unit_Sandworm_FindTarget(Unit *unit, bool anyRegion)
 
 		// Replica dont attack AI things that are area guarding
 		if (u->actionID == ACTION_AREA_GUARD && Unit_GetHouseID(u) != g_playerHouseID) continue;
+		// Replica dont attack AI guards the player has not discovered yet
+		if (Unit_Sandworm_IsHiddenGuard(u)) continue;
 	    // Replica dont attack ai controlled harvesters because they are shiny and nice :)
 		if (Unit_GetHouseID(u) != g_playerHouseID && u->o.type == UNIT_HARVESTER) continue;
+		}
 
 		const uint16 priority = Unit_Sandworm_GetTargetPriority(unit, u);
 
@@ -2379,6 +2445,25 @@ Unit_Sandworm_FindTileInRegion(uint16 region, uint16 centre, int minDist, int ma
 	return found;
 }
 
+/* Under the sand; the caller sets when it comes up again (sleepUntil). */
+static void
+Unit_Sandworm_Dive(Unit *worm)
+{
+	SandwormProgress *p = &s_wormProgress[worm->o.index];
+
+	Unit_UpdateMap(0, worm);
+	Unit_Sandworm_DropTarget(worm);
+	Unit_SetSpeed(worm, 0);
+	worm->o.flags.s.isNotOnMap = true;
+
+	/* Out of sight under the sand: nothing can go on attacking it. */
+	Unit_UntargetMe(worm);
+	Unit_Unselect(worm);
+
+	p->idleSince = 0;
+	p->wandering = false;
+}
+
 static void
 Unit_Sandworm_Think(Unit *worm)
 {
@@ -2387,11 +2472,11 @@ Unit_Sandworm_Think(Unit *worm)
 	if (worm->actionID == ACTION_DIE || worm->actionID == ACTION_DESTRUCT)
 		return;
 
-	/* A target that has left the worm's sand is dropped at once. */
+	/* A target that has left the worm's sand, or is an unseen guard now, is dropped at once. */
 	if (worm->targetAttack != 0) {
 		const Unit *target = Tools_Index_GetUnit(worm->targetAttack);
 
-		if (target == NULL || Unit_Sandworm_CanReachUnit(worm, target)) {
+		if (target == NULL || (Unit_Sandworm_CanReachUnit(worm, target) && !Unit_Sandworm_IsHiddenGuard(target))) {
 			p->idleSince = 0;
 			return;
 		}
@@ -2423,17 +2508,7 @@ Unit_Sandworm_Think(Unit *worm)
 
 	/* Something to eat on other sand: dive, and come up there. */
 	if (Unit_Sandworm_FindTarget(worm, true) != NULL) {
-		Unit_UpdateMap(0, worm);
-		Unit_Sandworm_DropTarget(worm);
-		Unit_SetSpeed(worm, 0);
-		worm->o.flags.s.isNotOnMap = true;
-
-		/* Out of sight under the sand: nothing can go on attacking it. */
-		Unit_UntargetMe(worm);
-		Unit_Unselect(worm);
-
-		p->idleSince = 0;
-		p->wandering = false;
+		Unit_Sandworm_Dive(worm);
 		p->sleepUntil = g_timerGame + Tools_AdjustToGameSpeed(60 * SANDWORM_SLEEP_SECONDS, 1, 0xFFFF, true);
 		if (p->sleepUntil == 0) p->sleepUntil = 1;
 		return;
@@ -2469,10 +2544,87 @@ Unit_Sandworm_IsCarried(const Unit *worm)
 	return false;
 }
 
+/* Replica: no worms for the first two minutes of a mission, to give the player
+ * time to settle.  They wait under the sand where the mission put them.
+ */
+#define SANDWORM_QUIET_SECONDS 120
+
+static int64_t
+Unit_Sandworm_QuietUntil(void)
+{
+	/* The tests bring their own worms, and need them at once. */
+	if (!g_replicaMode || g_debugTestWorm || g_debugTestThumper)
+		return 0;
+
+	return g_tickScenarioStart + 60 * SANDWORM_QUIET_SECONDS;
+}
+
+/* The worms still waiting to be discovered. */
+static int
+Unit_Sandworm_CountAsleep(void)
+{
+	PoolFindStruct find;
+	int count = 0;
+
+	g_validateStrictIfZero++;
+	for (const Unit *worm = Unit_FindFirst(&find, HOUSE_FREMEN, UNIT_SANDWORM); worm != NULL; worm = Unit_FindNext(&find)) {
+		if (worm->awaitsDiscovery) count++;
+	}
+	g_validateStrictIfZero--;
+
+	return count;
+}
+
+/* Replica: keep worms under the sand: all of them at the start of a mission, and
+ * those the map started with also until the ground they are in is explored.
+ */
+static void
+Unit_Sandworm_KeepQuiet(void)
+{
+	const int64_t until = Unit_Sandworm_QuietUntil();
+	const bool quiet = (g_timerGame < until);
+	PoolFindStruct find;
+
+	/* Not in the tests, see Unit_Sandworm_QuietUntil. */
+	if (until == 0)
+		return;
+
+	g_validateStrictIfZero++;
+	for (Unit *worm = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_SANDWORM); worm != NULL; worm = Unit_FindNext(&find)) {
+		SandwormProgress *p = &s_wormProgress[worm->o.index];
+
+		if (!quiet) {
+			if (worm->awaitsDiscovery && Unit_IsOnExploredGround(worm))
+				worm->awaitsDiscovery = false;
+
+			if (!worm->awaitsDiscovery)
+				continue;
+		}
+
+		if (!worm->o.flags.s.isNotOnMap) {
+			g_validateStrictIfZero--;
+			Unit_Sandworm_Dive(worm);
+			g_validateStrictIfZero++;
+		} else if (quiet && (p->sleepUntil != 0 || Unit_Sandworm_IsCarried(worm))) {
+			continue;
+		}
+
+		/* Also one that was waiting when the game was saved.  One to be
+		 * discovered is looked at again next time.
+		 */
+		p->sleepUntil = quiet ? until : g_timerGame + 1;
+		p->opening = true;
+	}
+	g_validateStrictIfZero--;
+}
+
 static void
 Unit_Sandworm_WakeUp(void)
 {
 	PoolFindStruct find;
+
+	if (!g_replicaMode)
+		return;
 
 	g_validateStrictIfZero++;
 	for (Unit *worm = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_SANDWORM); worm != NULL; worm = Unit_FindNext(&find)) {
@@ -2493,13 +2645,16 @@ Unit_Sandworm_WakeUp(void)
 		const uint16 dived = Tile_PackTile(worm->o.position);
 		uint16 packed = 0;
 
-		if (target != NULL) {
+		/* At the start of a mission it comes up where the mission put it. */
+		if (target != NULL && !p->opening) {
 			const uint16 region = Unit_Sandworm_RegionAt(target->o.position);
 			const uint16 at = Tile_PackTile(target->o.position);
 
 			packed = Unit_Sandworm_FindTileInRegion(region, at, 5, 9);
 			if (packed == 0) packed = Unit_Sandworm_FindTileInRegion(region, at, 2, 16);
 		}
+
+		p->opening = false;
 
 		/* Nothing (left) to go for: up where it went down, to wander. */
 		if (packed == 0 && Map_IsValidPosition(dived) && Unit_Sandworm_Passable(dived))
@@ -2977,16 +3132,17 @@ bool Unit_Move(Unit *unit, uint16 distance)
 							static const int16 offsetX[17] = { 0, 0, 200, 256, 200, 0, -200, -256, -200, 0, 400, 512, 400, 0, -400, -512, -400 };
 							static const int16 offsetY[17] = { 0, -256, -200, 0, 200, 256, 200, 0, -200, -512, -400, 0, 400, 512, 400, 0, -400 };
 							tile32 p = newPosition;
-							p.y += offsetY[i] * 2; /* Death Hand: twice the radius. */
-							p.x += offsetX[i] * 2;
+							p.y += offsetY[i] * (g_replicaMode ? 2 : 1); /* Death Hand: twice the radius. */
+							p.x += offsetX[i] * (g_replicaMode ? 2 : 1);
 
 							if (Tile_IsValid(p)) {
-								Map_MakeExplosion(ui->explosionType, p, 50, 0); /* Death Hand: 50 damage per blast (was 200). */
+								Map_MakeExplosion(ui->explosionType, p, g_replicaMode ? 50 : 200, 0); /* Death Hand: 50 damage per blast (was 200). */
 							}
 						}
 
 						/* The blast leaves a toxic cloud behind. */
-						Explosion_ToxicCloud_Add(newPosition, 64 + 16, unit->o.houseID);
+						if (g_replicaMode)
+							Explosion_ToxicCloud_Add(newPosition, 64 + 16, unit->o.houseID);
 					} else if (ui->explosionType != 0xFFFF) {
 						if (ui->flags.impactOnSand && g_map[Tile_PackTile(unit->o.position)].index == 0 && Map_GetLandscapeType(Tile_PackTile(unit->o.position)) == LST_NORMAL_SAND) {
 							Map_MakeExplosion(EXPLOSION_SAND_BURST, newPosition, unit->o.hitpoints, unit->originEncoded);
@@ -3113,6 +3269,39 @@ Unit_NoteFired(const Unit *u)
 }
 
 bool
+Unit_HasFiredWithin(const Unit *u, int ticks)
+{
+	if (u->o.index >= UNIT_INDEX_MAX)
+		return false;
+
+	const int64_t fired = s_lastFired[u->o.index];
+
+	return fired > g_tickScenarioStart && g_timerGame - fired < ticks;
+}
+
+#define KICK_TICKS 20
+
+/* The gun of a tank jolts back as it fires, and eases forward again.  Only for show. */
+float
+Unit_TurretKick(const Unit *u)
+{
+	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
+
+	if (!g_replicaMode || u->o.index >= UNIT_INDEX_MAX || ui->turretSpriteID == 0xFFFF || ui->bulletType != UNIT_BULLET)
+		return 0.0f;
+
+	const int64_t fired = s_lastFired[u->o.index];
+	const int64_t age = g_timerGame - fired;
+
+	if (fired <= g_tickScenarioStart || age < 0 || age >= KICK_TICKS)
+		return 0.0f;
+
+	const float left = 1.0f - (float)age / KICK_TICKS;
+
+	return left * left;
+}
+
+bool
 Unit_IsEngaged(const Unit *u)
 {
 	if (u->o.index >= UNIT_INDEX_MAX)
@@ -3123,6 +3312,49 @@ Unit_IsEngaged(const Unit *u)
 	/* A time from before this game (or another unit that had the index) does not count. */
 	return (hit > g_tickScenarioStart && g_timerGame - hit < ENGAGED_HIT_TICKS)
 		|| (fired > g_tickScenarioStart && g_timerGame - fired < ENGAGED_FIRE_TICKS);
+}
+
+/* In a fight against at least three enemies close by, and twice as many as there are friends. */
+static bool
+Unit_IsOverwhelmed(const Unit *u)
+{
+	PoolFindStruct find;
+	int enemies = 0, friends = 0;
+
+	for (const Unit *v = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_INVALID); v != NULL; v = Unit_FindNext(&find)) {
+		if (v->o.flags.s.isNotOnMap || v->o.type == UNIT_SANDWORM || g_table_unitInfo[v->o.type].damage == 0)
+			continue;
+
+		if (Tile_GetDistance(u->o.position, v->o.position) > 7 * 256)
+			continue;
+
+		if (House_AreAllied(Unit_GetHouseID(u), Unit_GetHouseID(v))) {
+			friends++;
+		} else {
+			enemies++;
+		}
+	}
+
+	return enemies >= 3 && enemies >= 2 * friends;
+}
+
+/* Being selected in a fight: false if it isn't in one, or has nothing to say about it. */
+static bool
+Unit_SayInFight(const Unit *u)
+{
+	if (!Unit_IsEngaged(u))
+		return false;
+
+	return (Unit_IsOverwhelmed(u) && Audio_PlayRadioVoice(u->o.index, RADIO_OVERWHELMED))
+		|| Audio_PlayRadioVoice(u->o.index, RADIO_BUSY);
+}
+
+/* Taking an order, shouting in a fight.  False to use the original sample. */
+bool
+Unit_SayOrder(const Unit *u)
+{
+	return (Unit_IsEngaged(u) && Audio_PlayRadioVoice(u->o.index, RADIO_BUSY_ORDER))
+		|| Audio_PlayRadioVoice(u->o.index, RADIO_ACKNOWLEDGE);
 }
 
 /**
@@ -3391,8 +3623,7 @@ void Unit_Select(Unit *unit)
 		ui = &g_table_unitInfo[unit->o.type];
 
 		/* Plays the 'reporting' sound file, or in a fight "Under attack!" and the like. */
-		const bool busy = Unit_IsEngaged(unit)
-			&& Audio_PlayRadioVoice(unit->o.index, RADIO_BUSY);
+		const bool busy = Unit_SayInFight(unit);
 
 		if (unit->o.type != UNIT_SANDWORM && !busy
 				&& !Audio_PlayRadioVoice(unit->o.index, RADIO_SELECT)) {
@@ -3657,6 +3888,14 @@ Unit_CreateBullet(tile32 position, enum UnitType type, uint8 houseID, uint16 dam
 		? Map_FindHousesInRadius(position, 9)
 		: FLAG_HOUSE_ALL;
 
+	/* Replica: a shot shows everyone where it came from, but not one an AI unit
+	 * fires at a sandworm: the worm would have its guard "discovered", and eat it
+	 * (see Unit_Sandworm_IsHiddenGuard).
+	 */
+	const Unit *targetUnit = Tools_Index_GetUnit(target);
+	const bool reveal = !(g_replicaMode && !House_IsHuman(houseID)
+			&& targetUnit != NULL && targetUnit->o.type == UNIT_SANDWORM);
+
 	switch (type) {
 		case UNIT_MISSILE_HOUSE:
 		case UNIT_MISSILE_ROCKET:
@@ -3693,7 +3932,7 @@ Unit_CreateBullet(tile32 position, enum UnitType type, uint8 houseID, uint16 dam
 				Airwing_AimBullet(bullet, true);
 			}
 
-			if (type != UNIT_MISSILE_HOUSE) {
+			if (type != UNIT_MISSILE_HOUSE && reveal) {
 				Tile_RemoveFogInRadius(houses, UNVEILCAUSE_BULLET_FIRED,
 						bullet->o.position, 2);
 			}
@@ -3723,8 +3962,10 @@ Unit_CreateBullet(tile32 position, enum UnitType type, uint8 houseID, uint16 dam
 
 			if (damage > 15) bullet->o.flags.s.bulletIsBig = true;
 
-			Tile_RemoveFogInRadius(houses, UNVEILCAUSE_BULLET_FIRED,
-					bullet->o.position, 2);
+			if (reveal) {
+				Tile_RemoveFogInRadius(houses, UNVEILCAUSE_BULLET_FIRED,
+						bullet->o.position, 2);
+			}
 
 			return bullet;
 		}
@@ -4360,7 +4601,7 @@ Unit_Server_LaunchHouseMissile(House *h, uint16 packed)
 	/* Death Hand: a little more accurate than the original (scatter 160), a little
 	 * less than it was made (110).  Two of them on a map were too deadly.
 	 */
-	tile = Tile_MoveByRandom(tile, 140, false);
+	tile = Tile_MoveByRandom(tile, g_replicaMode ? 140 : 160, false);
 	packed = Tile_PackTile(tile);
 	uint16 encoded = Tools_Index_Encode(packed, IT_TILE);
 

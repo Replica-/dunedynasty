@@ -1,6 +1,7 @@
 /* strategicmap.c */
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@
 #include "../table/locale.h"
 #include "../table/sound.h"
 #include "../timer/timer.h"
+#include "../video/conquest_a5.h"
 #include "../video/video.h"
 
 static struct {
@@ -89,7 +91,12 @@ StrategicMap_DrawPlanet(const StrategicMapData *map)
 	const int idx = map->state - STRATEGIC_MAP_SHOW_PLANET;
 	assert(0 <= idx && idx < 3);
 
-	Video_DrawCPSRegion(SEARCHDIR_GLOBAL_DATA_DIR, cps[idx], 8, 24, 8, 24, 304, 120);
+	if (ConquestA5_DrawLayer((idx < 2) ? CONQUEST_LAYER_PLANET : CONQUEST_LAYER_TERRAIN)) {
+		if (idx == 2)
+			ConquestA5_DrawLayer(CONQUEST_LAYER_BORDERS);
+	} else {
+		Video_DrawCPSRegion(SEARCHDIR_GLOBAL_DATA_DIR, cps[idx], 8, 24, 8, 24, 304, 120);
+	}
 
 	if (map->region_aux != NULL)
 		Video_DrawFadeIn(map->region_aux);
@@ -128,8 +135,18 @@ StrategicMap_DrawBackground(enum HouseType houseID)
 		: (g_gameConfig.language == LANGUAGE_SPANISH) ? CPS_CONQUEST_DE
 		: CPS_CONQUEST_EN;
 
+	const unsigned int emblem = g_campaign_list[g_campaign_selected].mapmach_cps[houseID];
+
+	/* Only Dune II's own screen is repainted: a campaign's may look different. */
+	if (g_campaign_list[g_campaign_selected].dir_name[0] == '\0'
+			&& ConquestA5_DrawFrame(emblem, houseID, conquest - CPS_CONQUEST_EN))
+		return;
+
+	/* The original is not wider in a wide window. */
+	ConquestA5_DrawFrame(-1, houseID, 0);
+
 	Video_DrawCPS(SEARCHDIR_CAMPAIGN_DIR, "MAPMACH.CPS");
-	StrategicMap_DrawEmblem(g_campaign_list[g_campaign_selected].mapmach_cps[houseID]);
+	StrategicMap_DrawEmblem(emblem);
 	Video_DrawCPSSpecial(conquest, houseID, 8, 0);
 }
 
@@ -140,13 +157,15 @@ StrategicMap_DrawText(const StrategicMapData *map)
 	const int64_t dt = Timer_GetTicks() - map->text_timer;
 	const int offset = min(dt/3.0 + (175 - 185), (175 - 172 - 1));
 
-	Video_SetClippingArea(8*8 * div->scalex + div->x, 165 * div->scaley + div->y, 24*8 * div->scalex, 14 * div->scaley);
+	const int left = (int)ConquestA5_GetLeft();
+
+	Video_SetClippingArea((8*8 + left) * div->scalex + div->x, 165 * div->scaley + div->y, 24*8 * div->scalex, 14 * div->scaley);
 
 	if (map->text1 != NULL)
-		GUI_DrawText_Wrapper(map->text1, 64, 165 + offset, 12, 0, 0x12);
+		GUI_DrawText_Wrapper(map->text1, 64 + left, 165 + offset, 12, 0, 0x12);
 
 	if (map->text2 != NULL)
-		GUI_DrawText_Wrapper(map->text2, 64, 177 + offset, 12, 0, 0x12);
+		GUI_DrawText_Wrapper(map->text2, 64 + left, 177 + offset, 12, 0, 0x12);
 
 	Video_SetClippingArea(0, 0, TRUE_DISPLAY_WIDTH, TRUE_DISPLAY_HEIGHT);
 }
@@ -154,7 +173,8 @@ StrategicMap_DrawText(const StrategicMapData *map)
 static void
 StrategicMap_DrawRegion(enum HouseType houseID, int region)
 {
-	Shape_DrawRemap(SHAPE_MAP_PIECE + region, houseID, region_data[region].x, region_data[region].y, 0, 0);
+	if (!ConquestA5_DrawRegion(houseID, region, region_data[region].x, region_data[region].y))
+		Shape_DrawRemap(SHAPE_MAP_PIECE + region, houseID, region_data[region].x, region_data[region].y, 0, 0);
 }
 
 static void
@@ -212,6 +232,9 @@ StrategicMap_DrawArrow(enum HouseType houseID, int scenario, const StrategicMapD
 	const int x = map->arrow[scenario].x;
 	const int y = map->arrow[scenario].y;
 	const uint8 c = 144 + houseID * 16;
+
+	if (ConquestA5_DrawArrow(houseID, shapeID - SHAPE_ARROW, x, y, frame))
+		return;
 
 	Shape_Draw(shapeID, x, y, 0, 0);
 	Shape_DrawTint(tintID + 0, x, y, STRATEGIC_MAP_ARROW_EDGE_COLOUR + houseID * 16, 0, 0);
@@ -478,20 +501,28 @@ StrategicMap_Draw(enum HouseType houseID, StrategicMapData *map, int64_t fade_st
 		return;
 	}
 
-	Video_DrawCPSRegion(SEARCHDIR_GLOBAL_DATA_DIR, "DUNERGN.CPS", 8, 24, 8, 24, 304, 120);
+	if (!ConquestA5_DrawLayer(CONQUEST_LAYER_TERRAIN))
+		Video_DrawCPSRegion(SEARCHDIR_GLOBAL_DATA_DIR, "DUNERGN.CPS", 8, 24, 8, 24, 304, 120);
+
 	StrategicMap_DrawRegions(map);
-	StrategicMap_DrawText(map);
 
 	if (map->state == STRATEGIC_MAP_SHOW_PROGRESSION) {
 		StrategicMap_DrawRegionFadeIn(map);
-	} else if (map->state == STRATEGIC_MAP_SELECT_REGION) {
-		StrategicMap_DrawArrows(houseID, -1, map);
 	} else if (map->state == STRATEGIC_MAP_BLINK_REGION) {
 		const int64_t curr_ticks = Timer_GetTicks();
 
 		if ((((curr_ticks - fade_start) / 20) & 0x1) == 0)
 			StrategicMap_DrawRegion(houseID, map->arrow[map->blink_scenario].index);
+	}
 
+	/* The repainted regions meet under the borders. */
+	ConquestA5_DrawLayer(CONQUEST_LAYER_BORDERS);
+
+	StrategicMap_DrawText(map);
+
+	if (map->state == STRATEGIC_MAP_SELECT_REGION) {
+		StrategicMap_DrawArrows(houseID, -1, map);
+	} else if (map->state == STRATEGIC_MAP_BLINK_REGION) {
 		StrategicMap_DrawArrows(houseID, map->blink_scenario, map);
 	} else if (map->state == STRATEGIC_MAP_BLINK_END) {
 		StrategicMap_DrawArrows(houseID, map->blink_scenario, map);
@@ -589,7 +620,7 @@ StrategicMap_TimerLoop(StrategicMapData *map)
 int
 StrategicMap_SelectRegion(const StrategicMapData *map, int x, int y)
 {
-	x = x - 8;
+	x = (int)floorf(ConquestA5_OriginalX(x + 0.5f)) - 8;
 	y = y - 24;
 
 	if (!((0 <= x && x < 304) && (0 <= y && y < 120)))

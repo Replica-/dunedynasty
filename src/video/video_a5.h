@@ -69,6 +69,7 @@ extern bool VideoA5_DrawHiresPreview(const char *name, float x, float y, float w
 extern bool VideoA5_IsHouseFilm(const char *name);
 extern void VideoA5_DrawShapePreview(enum ShapeID shapeID, float x, float y, float w, float h);
 extern void VideoA5_DrawCreditsBox(int x, int cells);
+extern void VideoA5_DrawMenuBarPart(enum CPSID cpsID, int left, int top, int w, int h, int x, int y);
 extern void VideoA5_BeginScaled(float x, float y, float scale);
 extern void VideoA5_EndScaled(void);
 extern void VideoA5_DrawWSAStatic(int frame, int x, int y);

@@ -1,6 +1,7 @@
 # Radio voices made with Kokoro (https://github.com/thewh1teagle/kokoro-onnx):
 # the same characters and lines as the Piper set in static/general/radio, said
-# by Kokoro voices and put through a field-radio effect.
+# by Kokoro voices and put through a field radio, whose static and clicks are
+# recordings (scripts/radio-static).
 #
 #   pip install kokoro-onnx soundfile scipy numpy
 #   (models: kokoro-v1.0.onnx and voices-v1.0.bin from the kokoro-onnx releases)
@@ -38,7 +39,6 @@ SELECT = [
 	("sel_06_at_your_command",  "At your command!"),
 	("sel_07_go_ahead",         "Go ahead."),
 	("sel_08_orders_sir",       "Orders, sir?"),
-	("sel_09_ready_for_action", "Ready for action!"),
 	("sel_10_sir",              "Sir!"),
 ]
 
@@ -55,19 +55,15 @@ ACKNOWLEDGE = [
 	("ack_10_will_do",      "Will do."),
 ]
 
-# Every voice has the first two busy lines; the other three come from the
+# Every voice has the first busy line; the other three come from the
 # pool, different for each, as in make-radio-busy.ps1.
 BUSY_COMMON = [
 	("bsy_01_under_attack",  "We're under attack!"),
-	("bsy_02_bit_busy_here", "A bit busy here!"),
 ]
 BUSY_POOL = [
 	("taking_fire",     "Taking fire!"),
 	("engaging",        "Contact! Engaging!"),
-	("not_now",         "Not now, we're under fire!"),
-	("little_busy_sir", "Little busy, sir!"),
 	("heavy_fire",      "Taking heavy fire!"),
-	("can_it_wait",     "Can it wait? We're fighting!"),
 	("hostiles_on_us",  "Hostiles on us!"),
 	("in_the_thick",    "We're in the thick of it!"),
 ]
@@ -81,44 +77,58 @@ def trim(a, sr, threshold=0.01, pad=0.03):
 	return a[max(0, loud[0] - p):loud[-1] + p]
 
 
-def band(noise, lo, hi):
-	return sosfilt(butter(2, [lo, hi], btype="band", fs=RATE, output="sos"), noise)
+# Recordings of radio static, made with Stable Audio 3 Medium and used as they
+# are: static_A to F, and end_A to F, the click or squelch each cuts off with.
+STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "radio-static")
 
 
-def squelch(rnd, seconds, level):
-	"""A burst of static that fades out: the click of the key."""
-	n = int(seconds * RATE)
-	env = np.linspace(1.0, 0.0, n) ** 2
-	return band(rnd.standard_normal(n), 800, 3500) * env * level
+def recording(name):
+	return sf.read(os.path.join(STATIC, name + ".wav"))[0]
 
 
-def radio(voice, rnd, hiss, crackle):
-	"""Field radio: narrow band, driven hard, hiss, crackle and squelch."""
+def lengthen(x, n):
+	"""Static of n samples: from the start, and over again if it is too short."""
+	fade = int(0.08 * RATE)
+	t = np.linspace(0, np.pi / 2, fade)
+	loop = x[int(0.15 * RATE):]     # Without the way it starts.
+	y = x
+	while len(y) < n:
+		y = np.concatenate([y[:-fade], y[-fade:] * np.cos(t) + loop[:fade] * np.sin(t), loop[fade:]])
+	return y[:n]
+
+
+def radio(voice, rnd, fight, clean=False):
+	"""Field radio: a narrow, overdriven band over one of the recordings of static,
+	at random, which ends with its click or squelch.  clean is speech that has been
+	through a radio before."""
 	x = voice / np.abs(voice).max()
 
-	# Overdriven mic and amplifier, then the narrow band of a radio.
-	x = np.tanh(x * 3.0) / np.tanh(3.0)
-	x = sosfilt(butter(4, [320, 3000], btype="band", fs=RATE, output="sos"), x)
-	x = x / np.abs(x).max()
+	if not clean:
+		x = np.tanh(x * 2.4) / np.tanh(2.4)
+		x = sosfilt(butter(4, [320, 3200], btype="band", fs=RATE, output="sos"), x)
+		x = x / np.abs(x).max()
 
-	# A slight wobble in the signal strength.
-	t = np.arange(len(x)) / RATE
-	x *= 1.0 - 0.08 * (0.5 + 0.5 * np.sin(2 * np.pi * rnd.uniform(3, 7) * t + rnd.uniform(0, 6)))
+	level = np.sqrt((x ** 2).mean())
+	which = "ABCDEF"[rnd.integers(0, 6)]
+	start = int(0.14 * RATE)
+	static = lengthen(recording("static_" + which), start + len(x) + int(0.03 * RATE))
+	end = recording("end_" + which)
 
-	lead = np.zeros(int(0.03 * RATE))
-	head = squelch(rnd, 0.07, 0.35)
-	tail = squelch(rnd, 0.16, 0.45)
-	y = np.concatenate([lead, head, x, tail])
+	# Under the voice, a little more of it in a fight; the end nearly as loud as the voice.
+	static = static * min(level * (0.16 if fight else 0.11) / np.sqrt((static ** 2).mean()), 6.0)
+	n = int(0.05 * RATE)
+	end = end * level * 0.60 / np.sqrt(np.convolve(end ** 2, np.ones(n) / n, "same").max())
 
-	y += band(rnd.standard_normal(len(y)), 400, 5000) * hiss * 0.5
-	hits = rnd.random(len(y)) < crackle
-	y[hits] += rnd.uniform(-0.6, 0.6, hits.sum())
+	y = np.concatenate([static, end])
+	y[start:start + len(x)] += x
 
-	# Fade the ends so there is no click on the mixer.
-	fade = int(0.005 * RATE)
+	fade = int(0.004 * RATE)
 	y[:fade] *= np.linspace(0, 1, fade)
 	y[-fade:] *= np.linspace(1, 0, fade)
-	return 0.88 * y / np.abs(y).max()
+
+	# The voices as loud as each other, peaks rounded off rather than the whole turned down.
+	y *= 0.15 / level
+	return 0.88 * np.tanh(y / 0.88)
 
 
 def main():
@@ -131,7 +141,7 @@ def main():
 		busy = list(BUSY_COMMON)
 		for k in range(3):
 			key, text = BUSY_POOL[(i * 3 + k) % len(BUSY_POOL)]
-			busy.append(("bsy_%02d_%s" % (k + 3, key), text))
+			busy.append(("bsy_%02d_%s" % (k + 2, key), text))
 
 		lines = [(f, t, speed, False) for f, t in SELECT + ACKNOWLEDGE]
 		lines += [(f, t, speed * 1.08, True) for f, t in busy]  # In a hurry.
@@ -142,9 +152,7 @@ def main():
 			audio = trim(np.asarray(audio, dtype=np.float64), sr)
 			audio = resample_poly(audio, RATE, sr)
 
-			hiss = rnd.uniform(0.06, 0.10) + (0.05 if fight else 0.0)  # More static in a fight.
-			crackle = rnd.uniform(0.0004, 0.0008) * (1.5 if fight else 1.0)
-			y = radio(audio, rnd, hiss, crackle)
+			y = radio(audio, rnd, fight)
 
 			sf.write(os.path.join(out, name, fn + ".wav"), y, RATE, subtype="PCM_16")
 			total += 1

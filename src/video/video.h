@@ -97,6 +97,7 @@ extern void Video_DrawMinimap(int left, int top, int map_scale, enum MinimapDraw
 #define Video_IsHouseFilm       VideoA5_IsHouseFilm
 #define Video_DrawShapePreview  VideoA5_DrawShapePreview
 #define Video_DrawCreditsBox    VideoA5_DrawCreditsBox
+#define Video_DrawMenuBarPart   VideoA5_DrawMenuBarPart
 #define Video_BeginScaled       VideoA5_BeginScaled
 #define Video_EndScaled         VideoA5_EndScaled
 

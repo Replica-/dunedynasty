@@ -13,6 +13,7 @@
 #include "map.h"
 #include "newui/menubar.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "os/endian.h"
 #include "os/math.h"
 #include "os/strings.h"
@@ -124,6 +125,7 @@ Save_Main(FILE *fp, const char *description)
 	if (!Save_Chunk(fp, "DDB2", &Structure_Save2)) return false;
 	if (!Save_Chunk(fp, "DDU2", &Unit_Save2)) return false;
 	if (!Save_Chunk(fp, "DDAI", &BrutalAI_Save)) return false;
+	if (!Save_Chunk(fp, "DDRM", &ReplicaMode_Save)) return false;
 
 	/* Write the total length of all data in the FORM chunk */
 	length = ftell(fp) - 8;

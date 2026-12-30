@@ -1290,7 +1290,7 @@ const StructureInfo g_table_structureInfo_original[STRUCTURE_MAX] = {
 		/* fogUncoverRadius     */ 1,
 		/* spriteID             */ SHAPE_LARGE_CONCRETE_SLAB,
 		/* buildCredits         */ 30, /* 5 for each tile, like the others. */
-		/* buildTime            */ 16,
+		/* buildTime            */ 20, /* A quarter longer than four tiles; divides the cost evenly, so all 30 is charged. */
 		/* availableCampaign    */ { 4, 4, 4, 4, 4, 4 },
 		/* structuresRequired   */ FLAG_STRUCTURE_NONE,
 		/* sortPriority         */ 102,

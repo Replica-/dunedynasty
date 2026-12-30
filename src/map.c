@@ -23,6 +23,7 @@
 #include "newui/actionpanel.h"
 #include "newui/menubar.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
@@ -475,7 +476,9 @@ static void Map_DeathHandDamageStructures(tile32 position, uint16 hitpoints)
 
 void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 unitOriginEncoded)
 {
-	uint16 reactionDistance = (type == EXPLOSION_DEATH_HAND) ? 64 : 16; /* Death Hand: double radius. */
+	/* Replica: the Death Hand has double the radius, and is weaker. */
+	const bool replicaDeathHand = (type == EXPLOSION_DEATH_HAND) && g_replicaMode;
+	uint16 reactionDistance = replicaDeathHand ? 64 : (type == EXPLOSION_DEATH_HAND) ? 32 : 16;
 	uint16 positionPacked = Tile_PackTile(position);
 	const Unit *unit_origin = Tools_Index_GetUnit(unitOriginEncoded);
 	uint16 dist_adjust;
@@ -501,7 +504,7 @@ void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 un
 			/* Damage halves every 4 units from the centre; the Death Hand's
 			 * falloff is twice as gentle, so its reach is doubled.
 			 */
-			dist_adjust = (type == EXPLOSION_DEATH_HAND) ? (distance >> 3) : (distance >> 2);
+			dist_adjust = replicaDeathHand ? (distance >> 3) : (distance >> 2);
 			
 			if (!(u->o.type == UNIT_SANDWORM && type == EXPLOSION_SANDWORM_SWALLOW) && u->o.type != UNIT_FRIGATE) {
 			
@@ -531,7 +534,7 @@ void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 un
 				Unit_Damage(u, hp_adjust >> dist_adjust, 0);
 
 				/* The Death Hand kills infantry outright. */
-				if (type == EXPLOSION_DEATH_HAND && ui->movementType == MOVEMENT_FOOT && u->o.hitpoints != 0)
+				if (replicaDeathHand && ui->movementType == MOVEMENT_FOOT && u->o.hitpoints != 0)
 					Unit_Damage(u, u->o.hitpoints, 0);
 
 				/* AI harvesters under attack get escorted by guards. */
@@ -547,7 +550,7 @@ void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 un
 			if (House_AreAllied(Unit_GetHouseID(u), Unit_GetHouseID(us))) continue;
 
 			/* Replica: a worm only turns on an attacker it could eat, on sand it can reach. */
-			if (u->o.type == UNIT_SANDWORM && !Unit_Sandworm_CouldEat(u, us)) continue;
+			if (g_replicaMode && u->o.type == UNIT_SANDWORM && !Unit_Sandworm_CouldEat(u, us)) continue;
 
 			t = Unit_GetTeam(u);
 			if (t != NULL) {
@@ -600,7 +603,7 @@ void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 un
 	if (!s_debugNoExplosionDamage && hitpoints != 0) {
 		Structure *s = Structure_Get_ByPackedTile(positionPacked);
 
-		if (type == EXPLOSION_DEATH_HAND) {
+		if (replicaDeathHand) {
 			/* Buildings take damage like units do, by distance. */
 			Map_DeathHandDamageStructures(position, hitpoints);
 		} else if (s != NULL) {
@@ -1204,6 +1207,9 @@ uint16 Map_SearchSpice(uint16 packed, uint16 radius, enum HouseType visibleToHou
  */
 uint16 Map_SearchSpiceForAIHarvester(const Unit *harvester)
 {
+	/* In the original the AI looks for spice like everyone else. */
+	if (!g_replicaMode) return 0;
+
 	/* Spice closer than this to the player's base (in tiles) is avoided. */
 	const int avoidDistance = 14;
 

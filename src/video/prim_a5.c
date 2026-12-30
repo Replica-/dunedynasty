@@ -190,6 +190,12 @@ Prim_SetBlend(enum PrimBlend mode)
 			al_set_separate_blender(ALLEGRO_ADD, ALLEGRO_ZERO, ALLEGRO_ONE,
 					ALLEGRO_DEST_MINUS_SRC, ALLEGRO_ONE, ALLEGRO_ONE);
 			break;
+
+		case PRIM_BLEND_TINT:
+			/* The other way round: blends the colour, and leaves the alpha alone. */
+			al_set_separate_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA,
+					ALLEGRO_ADD, ALLEGRO_ZERO, ALLEGRO_ONE);
+			break;
 	}
 }
 

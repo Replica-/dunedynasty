@@ -12,6 +12,7 @@
 #include "ai.h"
 #include "animation.h"
 #include "audio/audio.h"
+#include "autosave.h"
 #include "common_a5.h"
 #include "config.h"
 #include "enhancement.h"
@@ -573,6 +574,7 @@ GameLoop_Loop(void)
 			GameLoop_ProcessGUITimer();
 		} else {
 			GameLoop_ProcessGameTimer();
+			AutoSave_Tick();
 		}
 
 		Server_SendMessages();

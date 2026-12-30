@@ -18,6 +18,7 @@
 #include "mods/skirmish.h"
 #include "newui/menubar.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "saveload/saveload.h"
 #include "scenario.h"
 #include "sprites.h"
@@ -130,6 +131,7 @@ static bool Load_Main(FILE *fp)
 
 			/* Dune Dynasty extensions.  Note: must come AFTER CC_BLDG, CC_UNIT, etc. */
 			case CC_DDAI: if (!BrutalAI_Load (fp, length)) return false; break;
+			case CC_DDRM: if (!ReplicaMode_Load(fp, length)) return false; break;
 
 			case CC_DDB2:
 				skip  = !load_bldg;
@@ -229,6 +231,9 @@ LoadFile(const char *filename)
 	}
 
 	Sprites_LoadTiles();
+
+	/* Games from before there was a choice are all Replica. */
+	ReplicaMode_Set(true);
 
 	g_validateStrictIfZero++;
 	res = Load_Main(fp);

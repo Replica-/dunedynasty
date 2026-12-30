@@ -38,6 +38,7 @@ enum MenuAction {
 	MENU_PLAY_CUTSCENE,
 	MENU_CAMPAIGN_CUTSCENE,
 	MENU_STRATEGIC_MAP,
+	MENU_PICK_MODE,
 	MENU_EXIT_GAME,
 
 	MENU_NO_TRANSITION = 0x0100,
@@ -55,6 +56,7 @@ extern enum MapGeneratorMode lobby_map_generator_mode;
 
 extern void Menu_FreeWidgets(struct Widget *w);
 extern void Menu_LoadPalette(void);
+extern void Menu_DrawGoldPanel(float x1, float y1, float x2, float y2, int alpha);
 extern void MainMenu_SelectCampaign(int campaignID, int delta);
 extern void Menu_Run(void);
 

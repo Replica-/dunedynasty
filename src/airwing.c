@@ -31,6 +31,7 @@
 #include "net/net.h"
 #include "net/client.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
@@ -109,7 +110,8 @@ Airwing_Log(const char *fmt, ...)
 static bool
 Airwing_IsPlayerOrnithopter(const Unit *u)
 {
-	return u != NULL && u->o.type == UNIT_ORNITHOPTER && u->o.index < MAX_AIR
+	/* In the original they fly by themselves. */
+	return g_replicaMode && u != NULL && u->o.type == UNIT_ORNITHOPTER && u->o.index < MAX_AIR
 		&& House_IsHuman(Unit_GetHouseID(u));
 }
 
@@ -380,6 +382,7 @@ Airwing_TestTick(void)
 	static bool s_testMoved = false, s_testArrived = false;
 	static int s_testAttacker = -1, s_testTargetIndex = -1, s_testTargetHp = 0;
 	static bool s_testAttackDone = false, s_testAttacked = false;
+	static int64_t s_testOrdered = 0;
 	static tile32 s_testTarget;
 	PoolFindStruct find;
 
@@ -441,6 +444,7 @@ Airwing_TestTick(void)
 					continue;
 
 				s_testAttacker = u->o.index;
+				s_testOrdered = g_timerGame;
 				u->o.hitpoints = g_table_unitInfo[u->o.type].o.hitpoints;   /* A fair test: it may have been hurt hunting. */
 				s_testTargetIndex = s->o.index;
 				s_testTargetHp = s->o.hitpoints;
@@ -454,8 +458,8 @@ Airwing_TestTick(void)
 		if (u->o.index == s_testAttacker && !s_testAttackDone && u->actionID != ACTION_DIE)
 			u->o.hitpoints = g_table_unitInfo[u->o.type].o.hitpoints;
 
-		/* It keeps to that target, and hurts it. */
-		if (u->o.index == s_testAttacker && age >= 1900 && !s_testAttackDone) {
+		/* It keeps to that target, and hurts it.  The order takes a moment to arrive. */
+		if (u->o.index == s_testAttacker && g_timerGame - s_testOrdered >= 100 && !s_testAttackDone) {
 			const Structure *s = Structure_Get_ByIndex(s_testTargetIndex);
 			const bool alive = s != NULL && s->o.flags.s.used && !House_AreAllied(s->o.houseID, g_playerHouseID);
 			const uint16 want = Tools_Index_Encode(s_testTargetIndex, IT_STRUCTURE);
@@ -555,6 +559,9 @@ Airwing_Tick(void)
 			Airwing_Spawn(count);
 	}
 
+	if (!g_replicaMode)
+		return;
+
 	Airwing_UpdateSight();
 	Airwing_TrackAir();
 	Airwing_HuntTick();
@@ -630,7 +637,7 @@ Airwing_DrawIcons(void)
 		return;
 
 	for (const Unit *u = Unit_FindFirst(&find, g_playerHouseID, UNIT_ORNITHOPTER); u != NULL && n < MAX_ICONS; u = Unit_FindNext(&find)) {
-		if (!u->o.flags.s.isNotOnMap)
+		if (g_replicaMode && !u->o.flags.s.isNotOnMap)
 			units[n++] = u;
 	}
 
@@ -738,6 +745,9 @@ Airwing_OrderGiven(const Unit *u)
 Unit *
 Airwing_UnitAtViewport(int x, int y)
 {
+	if (!g_replicaMode)
+		return NULL;
+
 	PoolFindStruct find;
 	Unit *best = NULL;
 	int bestDistance = 12 * 12;     /* Pixels: about the size of its sprite. */
@@ -993,7 +1003,7 @@ Airwing_AimBullet(Unit *bullet, bool launch)
 {
 	Unit *target = Airwing_AirTarget(bullet);
 
-	if (target == NULL)
+	if (!g_replicaMode || target == NULL)
 		return;
 
 	const tile32 aim = Airwing_Intercept(bullet->o.position, target, Airwing_BulletSpeed(bullet));
@@ -1183,7 +1193,7 @@ Airwing_ActsAtOnce(const Unit *u)
 bool g_debugTestHunt = false;
 
 /* --test-hunt: every one of the player's fighting ground units hunts.  Logs who
- * stops moving with nothing to shoot at, then quits after two minutes.
+ * stops moving without shooting at anything, then quits after two minutes.
  */
 void
 Airwing_DebugTestHunt(void)
@@ -1221,7 +1231,8 @@ Airwing_DebugTestHunt(void)
 		if (u->o.index >= UNIT_INDEX_MAX || !hunter[u->o.index])
 			continue;
 
-		if (Tile_GetDistance(last[u->o.index], u->o.position) < 32)
+		/* One that stands to shoot is doing its job. */
+		if (Tile_GetDistance(last[u->o.index], u->o.position) < 32 && !Unit_HasFiredWithin(u, 60 * 5))
 			still[u->o.index] += 2;
 		else
 			still[u->o.index] = 0;
@@ -1312,8 +1323,11 @@ Airwing_HuntTick(void)
 
 		/* Sent to attack by its hunt: once that is over, it hunts again. */
 		if (s_huntAttacking[u->o.index]) {
-			/* Still at it, or falling back for a moment (infantry do, when hurt). */
+			/* Still at it, about to be (a moving unit takes the attack as its next action),
+			 * or falling back for a moment (infantry do, when hurt).
+			 */
 			if ((u->actionID == ACTION_ATTACK && u->targetAttack != 0 && Tools_Index_IsValid(u->targetAttack))
+					|| u->nextActionID == ACTION_ATTACK
 					|| u->actionID == ACTION_RETREAT || u->nextActionID == ACTION_RETREAT)
 				continue;
 

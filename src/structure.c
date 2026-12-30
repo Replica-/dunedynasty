@@ -25,6 +25,7 @@
 #include "newui/actionpanel.h"
 #include "newui/menubar.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
@@ -215,11 +216,8 @@ void GameLoop_Structure(void)
 					}
 
 					if (!House_IsHuman(s->o.houseID)) {
-						if (AI_IsBrutalAI(s->o.houseID)) {
-							/* For brutal AI, build 10% faster than the player (except for ornithopters). */
-							if (!(s->o.type == STRUCTURE_HIGH_TECH && s->objectType == UNIT_ORNITHOPTER))
-								buildSpeed *= 1.1;
-						} else if (buildSpeed > g_campaignID * 20 + 95) {
+						/* The brutal AI builds as fast as the player. */
+						if (!AI_IsBrutalAI(s->o.houseID) && buildSpeed > g_campaignID * 20 + 95) {
 							/* For AIs, we slow down building speed in all but the last campaign */
 							buildSpeed = g_campaignID * 20 + 95;
 						}
@@ -229,7 +227,7 @@ void GameLoop_Structure(void)
 
 					// Replica: COSTS 
 					if (AI_IsBrutalAI(s->o.houseID)) {
-						/* The AI pays about 91% of the normal cost (was 80%) to offset its faster building. */
+						/* The brutal AI pays about 91% of the normal cost. */
 						buildCost = buildSpeed * buildCost / (1.1*256);
 					} else if (buildSpeed < 256) {
 						buildCost = buildSpeed * buildCost / 256;
@@ -673,7 +671,7 @@ bool Structure_Place(Structure *s, uint16 position, enum HouseType houseID)
 	s->o.hitpoints  = si->o.hitpoints;
 	s->hitpointsMax = si->o.hitpoints;
 
-	if (validBuildLocation < 0 && !House_IsHuman(houseID))
+	if (g_replicaMode && validBuildLocation < 0 && !House_IsHuman(houseID))
 		validBuildLocation = 1;
 
 	/* If the return value is negative, there are tiles without slab. This gives a penalty to the hitpoints. */
@@ -1992,7 +1990,11 @@ int
 Structure_GetAvailable_ConstructionYard(const Structure *s, enum StructureType type)
 {
 	/* Replica: a human house can only have one palace, placed or being built. */
-	if (type == STRUCTURE_PALACE && House_IsHuman(s->o.houseID) && Structure_HasOtherPalace(s))
+	if (g_replicaMode && type == STRUCTURE_PALACE && House_IsHuman(s->o.houseID) && Structure_HasOtherPalace(s))
+		return 0;
+
+	/* The slab of six is not in the original. */
+	if (!g_replicaMode && type == STRUCTURE_SLAB_3x2)
 		return 0;
 
 	const StructureInfo *si = &g_table_structureInfo[type];

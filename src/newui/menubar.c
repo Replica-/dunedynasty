@@ -47,6 +47,7 @@
 #include "../timer/timer.h"
 #include "../tools/random_xorshift.h"
 #include "../video/video.h"
+#include "../video/pillar_a5.h"
 #include "../video/video_a5.h"
 #include "../wsa.h"
 #include "../mods/multiplayer.h"
@@ -156,6 +157,22 @@ static const Letter s_tax_letters[] = {
 	{ 3, { "XXXXXXXX", "X..XX...", "X..XX...", "...XX...", "...XX...", "...XX...", "...XX...", "...XX...", "...XX...", ".XXX...." } }, /* T */
 	{ 6, { ".XXXX..", "XX..XX.", "....XX.", ".XXXXX.", "XX..XX.", "XX..XX.", ".XXX.XX" } }, /* a */
 	{ 6, { "XX...XX", ".XX.XX.", "..XXX..", "..XXX..", "..XXX..", ".XX.XX.", "XX...XX" } }, /* x */
+};
+
+/* The word itself, without the marble that is round it in the picture. */
+static const Letter s_credits_word[] = {
+	{ 3, {
+		".XXXXXX.....................XX.....X...............",
+		"XX.....X....................XX....XX.....X.........",
+		"XX.....X....................XX..........XX.........",
+		"XX....X...XX.XX..XXXX...XXXXXX....XX...XXXXXX.XXXX.",
+		"XX.......XXXXXX.XX...X.XX...XX...XXX....XX...XX..XX",
+		"XX........XX....XX..X..XX...XX....XX....XX...XX....",
+		"XX........XX....XX.X...XX...XX....XX....XX....XXXX.",
+		"XX.....X..XX....XXX...XXX..XXX..X.XX..X.XX..X....XX",
+		"XX....X...XX....XX...X.XX.X.XX.X..XX.X..XX.X.X...XX",
+		".XXXXX....XX.....XXXX...XX...XX...XXX...XXX..XXXXX."
+	} }
 };
 
 static bool
@@ -346,7 +363,12 @@ MenuBar_Draw(enum HouseType houseID)
 		Video_DrawCPSSpecial(CPS_STATUSBAR_MIDDLE, houseID, x, 17 - 18);
 	}
 
-	for (int x = menubar->width - 136; x + 320 - 1 >= 184; x -= 320) {
+	/* With the repainted marble all of the bar is made of it, and only the buttons and
+	 * the box of the credits are of the original.
+	 */
+	const bool marble = PillarA5_DrawMarble(menubar->width - 136, 0);
+
+	for (int x = menubar->width - 136; x + 320 - 1 >= (marble ? 0 : 184); x -= 320) {
 		Video_DrawCPSSpecial(CPS_MENUBAR_MIDDLE, houseID, x, 0);
 	}
 
@@ -354,13 +376,22 @@ MenuBar_Draw(enum HouseType houseID)
 		Video_DrawCPSSpecial(CPS_STATUSBAR_MIDDLE, houseID, x, 17);
 	}
 
-	Video_DrawCPSSpecial(CPS_MENUBAR_LEFT, houseID, 0, 0);
-	Video_DrawCPSSpecial(CPS_MENUBAR_RIGHT, houseID, menubar->width - 136, 0);
+	if (marble) {
+		Video_DrawMenuBarPart(CPS_MENUBAR_LEFT, 16, 1, 78, 15, 16, 1);
+		Video_DrawMenuBarPart(CPS_MENUBAR_LEFT, 104, 1, 78, 15, 104, 1);
+		Video_DrawMenuBarPart(CPS_MENUBAR_RIGHT, 73, 1, 63, 15, menubar->width - 63, 1);
+	} else {
+		Video_DrawCPSSpecial(CPS_MENUBAR_LEFT, houseID, 0, 0);
+		Video_DrawCPSSpecial(CPS_MENUBAR_RIGHT, houseID, menubar->width - 136, 0);
+	}
 	if (!g_floating_log) {
 		Video_DrawCPSSpecial(CPS_STATUSBAR_LEFT, houseID, 0, 17);
 		Video_DrawCPSSpecial(CPS_STATUSBAR_RIGHT, houseID, menubar->width - 8, 17);
 	}
-	Shape_DrawRemap(SHAPE_CREDITS_LABEL, houseID, menubar->width - 128, 0, 0, 0);
+	if (marble)
+		MenuBar_DrawLetters(s_credits_word, lengthof(s_credits_word), houseID, menubar->width - 118);
+	else
+		Shape_DrawRemap(SHAPE_CREDITS_LABEL, houseID, menubar->width - 128, 0, 0, 0);
 
 	/* Mentat. */
 	w = GUI_Widget_Get_ByIndex(g_widgetLinkedListHead, 1);
@@ -390,6 +421,7 @@ MenuBar_Draw(enum HouseType houseID)
 	Video_DrawCPSSpecial(CPS_SIDEBAR_TOP, houseID, 0, 0);
 	Video_DrawCPSSpecial(CPS_SIDEBAR_BOTTOM, houseID, 0, sidebar->height - GFX_RadarHeaderHeight() - 85);
 	Prim_FillRect_i(16, sidebar->height - GFX_RadarHeaderHeight() - 64, SIDEBAR_WIDTH, sidebar->height, 0);
+	PillarA5_Draw(houseID, sidebar->height, 0.0f, 1.0f);
 
 	if (!MenuBar_DrawRadarAnimation()) {
 		GUI_Widget_Viewport_RedrawMap();
@@ -1368,15 +1400,15 @@ MenuBar_TickGameControls(void)
 		case 0x8000 | 52: g_gameConfig.scrollAlongScreenEdge ^= 0x1; break;
 		case 0x8000 | 53: g_gameConfig.autoScroll ^= 0x1; break;
 		case 0x8000 | 58: g_hardware_effects = !g_hardware_effects; break;
-		case 0x8000 | 59: /* Radio voices: Off, Both, Piper, Kokoro. */
+		case 0x8000 | 59: /* Radio voices: Off, Acted, Piper, Kokoro. */
 			if (!g_radio_voices) {
 				g_radio_voices = true;
-				g_radio_voice_set = RADIO_VOICES_BOTH;
+				g_radio_voice_set = RADIO_VOICES_ACTED;
 			} else if (g_radio_voice_set + 1 < RADIO_VOICES_NUM_SETS) {
 				g_radio_voice_set++;
 			} else {
 				g_radio_voices = false;
-				g_radio_voice_set = RADIO_VOICES_BOTH;
+				g_radio_voice_set = RADIO_VOICES_ACTED;
 			}
 			AudioA5_ReloadRadioVoices();
 			break;

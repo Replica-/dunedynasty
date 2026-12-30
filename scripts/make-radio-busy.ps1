@@ -20,18 +20,13 @@ $voices = @(
 	@{ n = "grunt";     m = "en_GB-northern_english_male-medium"; s = 0.92 }
 )
 
-# Every voice has the first two; the other three come from the rest, different for each.
-$common = @(
-	@("bsy_01_under_attack",   "Under attack!"),
-	@("bsy_02_bit_busy_here",  "A bit busy here!")
-)
+# None of them turns an order down.
+# Every voice has the first; the other three come from the rest, different for each.
+$common = ,@("bsy_01_under_attack", "Under attack!")
 $pool = @(
 	@("taking_fire",       "Taking fire!"),
 	@("engaging",          "Contact! Engaging!"),
-	@("not_now",           "Not now, we're under fire!"),
-	@("little_busy_sir",   "Little busy, sir!"),
 	@("heavy_fire",        "Taking heavy fire!"),
-	@("can_it_wait",       "Can it wait? We're fighting!"),
 	@("hostiles_on_us",    "Hostiles on us!"),
 	@("in_the_thick",      "We're in the thick of it!")
 )
@@ -48,7 +43,7 @@ foreach ($v in $voices) {
 	$lines = @() + $common
 	for ($k = 0; $k -lt 3; $k++) {
 		$p = $pool[($i * 3 + $k) % $pool.Count]
-		$lines += ,@(("bsy_{0:D2}_{1}" -f ($k + 3), $p[0]), $p[1])
+		$lines += ,@(("bsy_{0:D2}_{1}" -f ($k + 2), $p[0]), $p[1])
 	}
 	$i++
 

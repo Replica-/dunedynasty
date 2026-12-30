@@ -30,6 +30,8 @@ enum RadioKind {
 	RADIO_SELECT,
 	RADIO_ACKNOWLEDGE,
 	RADIO_BUSY,         /* Selected in the middle of a fight: "Under attack!" */
+	RADIO_BUSY_ORDER,   /* Given an order in one, which it always takes: "On it!" */
+	RADIO_OVERWHELMED,  /* Selected when outnumbered: "They're everywhere!" */
 	RADIO_NUM_KINDS
 };
 

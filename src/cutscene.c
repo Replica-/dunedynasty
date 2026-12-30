@@ -28,6 +28,7 @@
 #include "table/sound.h"
 #include "timer/timer.h"
 #include "tools/random_xorshift.h"
+#include "video/conquest_a5.h"
 #include "video/video.h"
 #include "wsa.h"
 
@@ -80,9 +81,35 @@ Cutscene_InputSkipScene(void)
 	return false;
 }
 
+/* The frame of the Westwood logo on the screen, or less than 0. */
+static float s_westwoodFrame = -1.0f;
+
+/* Draw the repainted Westwood logo, as bright as the palette is now. */
+static bool
+Cutscene_DrawWestwood(void)
+{
+	if (s_westwoodFrame < 0.0f || g_paletteActive == NULL)
+		return false;
+
+	int active = 0;
+	int full = 0;
+
+	for (int i = 0; i < 256 * 3; i++) {
+		active = max(active, g_paletteActive[i]);
+		full = max(full, g_palette_998A[i]);
+	}
+
+	return ConquestA5_DrawWestwood(s_westwoodFrame, (full > 0) ? min(1.0f, active / (float)full) : 0.0f);
+}
+
 static void
 Cutscene_CopyScreen(void)
 {
+	if (Cutscene_DrawWestwood()) {
+		Video_Tick();
+		return;
+	}
+
 	Video_DrawWSA(NULL, 0, 0, 0, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 	Video_Tick();
 }
@@ -1273,6 +1300,7 @@ static void Gameloop_Logos(void)
 	frame = 0;
 	wsa = WSA_LoadFile("WESTWOOD.WSA", GFX_Screen_Get_ByIndex(SCREEN_1), GFX_Screen_GetSize_ByIndex(SCREEN_1) + GFX_Screen_GetSize_ByIndex(SCREEN_2) + GFX_Screen_GetSize_ByIndex(SCREEN_3), true);
 	WSA_DisplayFrame(wsa, frame++, 0, 0, SCREEN_0);
+	s_westwoodFrame = 0.0f;
 
 	Cutscene_SetPaletteAnimated(g_palette_998A, 60);
 
@@ -1281,15 +1309,16 @@ static void Gameloop_Logos(void)
 	const int64_t timeout1 = 360 + Timer_GetTicks();
 
 	while (WSA_DisplayFrame(wsa, frame++, 0, 0, SCREEN_0)) {
-		Cutscene_CopyScreen();
-
 		for (int i = 0; i < 6; i++) {
+			s_westwoodFrame = (frame - 1) + i / 6.0f;
+			Cutscene_CopyScreen();
 			Input_Tick(true);
 			Timer_Sleep(1);
 		}
 	}
 
 	WSA_Unload(wsa);
+	s_westwoodFrame = frame;
 
 	/* Voice_LoadVoices(0xFFFF); */
 
@@ -1303,6 +1332,7 @@ static void Gameloop_Logos(void)
 		}
 
 		Cutscene_SetPaletteAnimated(g_palette2, 30);
+		s_westwoodFrame = -1.0f;
 
 		GUI_ClearScreen(SCREEN_0);
 
@@ -1311,6 +1341,7 @@ static void Gameloop_Logos(void)
 	}
 
 	Cutscene_SetPaletteAnimated(g_palette2, 60);
+	s_westwoodFrame = -1.0f;
 
 	while (Audio_MusicIsPlaying()) {
 		Audio_PollMusic();

@@ -324,9 +324,13 @@ HDModels_DrawModel(ALLEGRO_BITMAP *bmp, int model, const Unit *u, float x, float
 
 	/* Turned about the pivot with the hull as it is drawn, not as it is. */
 	const float a = HDModels_Direction(hull) * (2.0f * 3.14159265f / DIRECTIONS);
-	const float tx = x - info->pivot * scale * sinf(a);
-	const float ty = y + info->pivot * VIEW_HEIGHT * scale * cosf(a);
 	const int gun = HDModels_Orientation(&u->orientation[1]);
+
+	/* Pushed back by its last shot, from where it points. */
+	const float b = HDModels_Direction(gun) * (2.0f * 3.14159265f / DIRECTIONS);
+	const float kick = 2.0f * Unit_TurretKick(u);
+	const float tx = x - (info->pivot * sinf(a) + kick * sinf(b)) * scale;
+	const float ty = y + (info->pivot * cosf(a) + kick * cosf(b)) * VIEW_HEIGHT * scale;
 
 	HDModels_DrawPart(bmp, info->frames, gun, al_map_rgba(0, 0, 0, 110), tx + 0.6f * scale, ty + 0.9f * scale, size);
 	HDModels_DrawPart(bmp, info->frames, gun, tint, tx, ty, size);

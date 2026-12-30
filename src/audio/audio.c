@@ -36,7 +36,7 @@ bool g_enable_voices = true;
 bool g_enable_subtitles = false;
 bool g_disable_attack_music = false;
 bool g_radio_voices = true;
-int g_radio_voice_set = RADIO_VOICES_BOTH;
+int g_radio_voice_set = RADIO_VOICES_ACTED;
 
 float music_volume = 0.85f;
 float sound_volume = 0.65f;
@@ -681,20 +681,58 @@ Audio_Poll(void)
 	return playing;
 }
 
+/* Units don't talk all the time: after a line they keep quiet for a while, and
+ * when units are picked quickly one after the other only the first speaks, until
+ * the picking slows down.
+ */
+#define TALK_SELECT_TICKS (60 * 5 / 2)  /* From any line to one for being selected. */
+#define TALK_ORDER_TICKS (60 * 3 / 2)   /* From any line to one for an order. */
+#define TALK_CALM_TICKS 40              /* Selecting faster than this is too quick to talk. */
+
+static int64_t s_talked = -1000;
+static int64_t s_selected = -1000;
+
+static bool
+Audio_UnitKeepsQuiet(enum RadioKind kind)
+{
+	const int64_t now = Timer_GetTicks();
+	const bool order = (kind == RADIO_ACKNOWLEDGE || kind == RADIO_BUSY_ORDER);
+	bool quiet = (now - s_talked < (order ? TALK_ORDER_TICKS : TALK_SELECT_TICKS));
+
+	if (!order) {
+		/* (The same unit may be asked twice, for a busy line first.) */
+		if (now != s_selected && now - s_selected < TALK_CALM_TICKS)
+			quiet = true;
+
+		s_selected = now;
+	}
+
+	return quiet;
+}
+
 /**
  * Say a radio line for a unit, if the option is on and there are voice files.
  * The unit keeps the same voice, picked from voiceSeed.
- * @return True if a line was played, false to fall back to the original sample.
+ * @return True if a line was played or the unit keeps quiet, false to fall back to the original sample.
  */
 bool
 Audio_PlayRadioVoice(int voiceSeed, enum RadioKind kind)
 {
-	if (!g_radio_voices || !g_enable_audio ||
+	if (!g_enable_audio ||
 			g_enable_sound_effects == SOUNDEFFECTS_NONE ||
 			g_enable_sound_effects == SOUNDEFFECTS_SYNTH_ONLY)
 		return false;
 
-	return AudioA5_PlayRadio(voiceSeed, kind, 1.0f);
+	if (Audio_UnitKeepsQuiet(kind))
+		return true;
+
+	const bool said = g_radio_voices && AudioA5_PlayRadio(voiceSeed, kind, 1.0f);
+
+	/* With no line for a fight the unit is asked again, for an ordinary one. */
+	if (said || kind == RADIO_SELECT || kind == RADIO_ACKNOWLEDGE)
+		s_talked = Timer_GetTicks();
+
+	return said;
 }
 
 /**

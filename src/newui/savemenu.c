@@ -31,14 +31,15 @@ static int s_last_index;
 char g_savegameDesc[5][51];                                 /*!< Array of savegame descriptions for the SaveLoad window. */
 
 static bool
-SaveMenu_IsValidFilename(const ALLEGRO_PATH *path)
+SaveMenu_IsValidFilename(const ALLEGRO_PATH *path, bool save)
 {
 	const char *extension = al_get_path_extension(path);
 	if (strcasecmp(extension, ".DAT") != 0)
 		return false;
 
 	const char *basename = al_get_path_basename(path);
-	if (strncasecmp(basename, "_SAVE", 5) != 0)
+	if (strncasecmp(basename, "_SAVE", 5) != 0
+			&& (save || strncasecmp(basename, "_AUTO", 5) != 0))
 		return false;
 
 	const char *digit = basename + 5;
@@ -52,6 +53,24 @@ SaveMenu_IsValidFilename(const ALLEGRO_PATH *path)
 	return true;
 }
 
+/* A saved game, in the list to load from. */
+typedef struct SavedGame {
+	char filename[32];
+	time_t mtime;
+} SavedGame;
+
+static int
+SaveMenu_NewestFirst(const void *a, const void *b)
+{
+	const SavedGame *sa = a;
+	const SavedGame *sb = b;
+
+	if (sa->mtime != sb->mtime)
+		return (sa->mtime < sb->mtime) ? 1 : -1;
+
+	return strcasecmp(sb->filename, sa->filename);
+}
+
 static void
 SaveMenu_FindSavedGames(bool save, Widget *scrollbar)
 {
@@ -61,6 +80,9 @@ SaveMenu_FindSavedGames(bool save, Widget *scrollbar)
 	WidgetScrollbar *ws = scrollbar->data;
 	ws->scrollMax = 0;
 
+	SavedGame *game = NULL;
+	int count = 0;
+
 	ALLEGRO_FS_ENTRY *e = al_create_fs_entry(dirname);
 	if (e != NULL) {
 		if (al_open_directory(e)) {
@@ -68,13 +90,19 @@ SaveMenu_FindSavedGames(bool save, Widget *scrollbar)
 			while (f != NULL) {
 				ALLEGRO_PATH *path = al_create_path(al_get_fs_entry_name(f));
 
-				/* Filename should be _SAVE###.DAT */
-				if (SaveMenu_IsValidFilename(path)) {
+				/* Filename should be _SAVE###.DAT, or _AUTO###.DAT for auto saves. */
+				if (SaveMenu_IsValidFilename(path, save)) {
 					const char *filename = al_get_path_filename(path);
-					ScrollbarItem *si = Scrollbar_AllocItem(scrollbar, SCROLLBAR_ITEM);
-					int index;
+					SavedGame *more = realloc(game, (count + 1) * sizeof(*game));
+					int index = 0;
 
-					strncpy(si->text, filename, sizeof(si->text));
+					if (more != NULL) {
+						game = more;
+						snprintf(game[count].filename, sizeof(game[count].filename), "%s", filename);
+						game[count].mtime = al_get_fs_entry_mtime(f);
+						count++;
+					}
+
 					sscanf(filename + 5, "%d", &index);
 					s_last_index = max(index, s_last_index);
 				}
@@ -90,13 +118,26 @@ SaveMenu_FindSavedGames(bool save, Widget *scrollbar)
 		al_destroy_fs_entry(e);
 	}
 
+	if (count > 1)
+		qsort(game, count, sizeof(*game), SaveMenu_NewestFirst);
+
+	for (int i = 0; i < count; i++) {
+		ScrollbarItem *si = Scrollbar_AllocItem(scrollbar, SCROLLBAR_ITEM);
+		snprintf(si->text, sizeof(si->text), "%s", game[i].filename);
+	}
+
+	free(game);
+
 	/* If saving, generate a new name. */
 	if (save) {
 		ScrollbarItem *si = Scrollbar_AllocItem(scrollbar, SCROLLBAR_ITEM);
 		snprintf(si->text, sizeof(si->text), "_SAVE%03d.DAT", s_last_index + 1);
 	}
 
-	Scrollbar_Sort(scrollbar);
+	/* To load: the newest first.  To save: by number, the empty slot on top. */
+	if (save)
+		Scrollbar_Sort(scrollbar);
+
 	GUI_Widget_Scrollbar_Init(scrollbar, ws->scrollMax, 5, 0);
 }
 

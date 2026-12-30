@@ -28,12 +28,15 @@
 enum {
 	TILE = 16,
 	SIZE = MAP_SIZE_MAX * TILE,
-	DETAIL = 2,                 /* Pixels of the picture to one of the game. */
+	DETAIL = 4,                 /* Pixels of the picture to one of the game. */
 	FINE = DETAIL * TILE,
 	PICTURE_SIZE = DETAIL * SIZE,
 	NUM_TILES = MAP_SIZE_MAX * MAP_SIZE_MAX,
+	PRESSED_FINE = TERRAIN_PRESSED_DETAIL * TILE,
+	PRESSED_SIZE = TERRAIN_PRESSED_DETAIL * SIZE,
+	PRESSED_STEP = DETAIL / TERRAIN_PRESSED_DETAIL,
 	MAX_THREADS = 8,
-	TEXTURE_SIZE = 512,
+	TEXTURE_SIZE = 1024,
 	NUM_LANDSCAPE = 83,         /* The landscape, and the two spice blooms after it. */
 	NUM_ICONS = NUM_LANDSCAPE + 1,
 	MAX_COLOURS = 32,
@@ -61,6 +64,10 @@ bool g_detailed_terrain = true;
 
 static ALLEGRO_BITMAP *s_picture;
 static unsigned char *s_pixels;     /* The same as s_picture. */
+static ALLEGRO_BITMAP *s_pressed;   /* The sand where vehicles went over the dunes. */
+static unsigned char *s_pressedPixels;
+static ALLEGRO_BITMAP *s_rock;      /* White, as solid as there is rock or mountain. */
+static unsigned char *s_rockPixels;
 static unsigned char *s_texture[NUM_TEXTURES];
 static unsigned char *s_raw[NUM_MASKS];     /* Straight from the tiles. */
 static unsigned char *s_mask[NUM_MASKS];    /* Softened. */
@@ -498,7 +505,7 @@ Terrain_AddSpice(Colour c, float x, float y, float spice, float light, float gra
 static Colour
 Terrain_Texture(enum Texture texture, int px, int py)
 {
-	const float size = 110.0f;
+	const float size = 220.0f;
 	const float gx = (px - 0.57735f * py) / size, gy = 1.1547f * py / size;
 	const int ix = (int)floorf(gx), iy = (int)floorf(gy);
 	const float fx = gx - ix, fy = gy - iy;
@@ -512,9 +519,9 @@ Terrain_Texture(enum Texture texture, int px, int py)
 
 	for (int i = 0; i < 3; i++) {
 		const int cx = (int)(size * (corner[i][0] + 0.5f * corner[i][1])), cy = (int)(size * 0.866025f * corner[i][1]);
-		const int room = TEXTURE_SIZE - 2 * 112;
-		const int x = 112 + (int)(room * Terrain_Hash(corner[i][0], corner[i][1], 170 + 2 * texture)) + px - cx;
-		const int y = 112 + (int)(room * Terrain_Hash(corner[i][0], corner[i][1], 171 + 2 * texture)) + py - cy;
+		const int room = TEXTURE_SIZE - 2 * 224;
+		const int x = 224 + (int)(room * Terrain_Hash(corner[i][0], corner[i][1], 170 + 2 * texture)) + px - cx;
+		const int y = 224 + (int)(room * Terrain_Hash(corner[i][0], corner[i][1], 171 + 2 * texture)) + py - cy;
 		const float n = near[i] * near[i], w = n * n * n;
 
 		if (x < 0 || y < 0 || x >= TEXTURE_SIZE || y >= TEXTURE_SIZE)
@@ -593,7 +600,7 @@ Terrain_MountainHeight(float x, float y)
 static Colour
 Terrain_MountainColour(int px, int py, float height, float light)
 {
-	static const Colour bright = { 196, 170, 132 }, dark = { 22, 17, 13 };
+	static const Colour bright = { 146, 90, 26 }, dark = { 22, 13, 2 };
 	const Colour c = Terrain_Shade(Terrain_Texture(TEXTURE_ROCK, px, py), 0.78f + 0.030f * height);
 
 	return (light > 0.0f) ? Terrain_Mix(c, bright, 0.48f * light) : Terrain_Mix(c, dark, -0.72f * light);
@@ -756,6 +763,9 @@ Terrain_PaintTile(int packed)
 	float hsand[FINE + 1][FINE + 1], hmountain[FINE + 1][FINE + 1];
 	float flat[3][3];
 
+	for (int j = 0; j < PRESSED_FINE; j++)
+		memset(s_pressedPixels + 4 * (PRESSED_SIZE * (PRESSED_FINE * tiley + j) + PRESSED_FINE * tilex), 0, 4 * PRESSED_FINE);
+
 	if (icon < 0)
 		return;
 
@@ -785,9 +795,13 @@ Terrain_PaintTile(int packed)
 		for (int i = 0; i < FINE; i++, out += 4) {
 			const float inx = (i + 0.5f) / DETAIL, iny = (j + 0.5f) / DETAIL;
 			const float x = TILE * tilex + inx, y = TILE * tiley + iny;
-			const float grain = Terrain_Hash(FINE * tilex + i, FINE * tiley + j, 17) + Terrain_Hash(FINE * tilex + i, FINE * tiley + j, 19) - 1.0f;
+			/* Two grains to a pixel of the game, whatever the detail. */
+			const int gx = (FINE * tilex + i) * 2 / DETAIL, gy = (FINE * tiley + j) * 2 / DETAIL;
+			const float grain = Terrain_Hash(gx, gy, 17) + Terrain_Hash(gx, gy, 19) - 1.0f;
 			Colour c = { 0.0f, 0.0f, 0.0f };
 
+			/* First as it is with the dunes pressed down, for pixels of that picture. */
+			for (int pressed = (!concrete && i % PRESSED_STEP == 0 && j % PRESSED_STEP == 0 && rock[j][i] < 0.60f) ? 1 : 0; pressed >= 0; pressed--) {
 			if (concrete) {
 				c = Terrain_ConcreteColour(tilex, tiley, inx, iny, open, grain);
 			} else {
@@ -797,8 +811,9 @@ Terrain_PaintTile(int packed)
 				if (r < 1.0f) {
 					const float lie = 1.0f - 0.94f * Terrain_BetweenTiles(flat[0], 3, inx / TILE + 0.5f, iny / TILE + 0.5f);
 					const float spice = Terrain_Mask(MASK_SPICE, x, y);
-					float dx = DETAIL * lie * (hsand[j][i + 1] - hsand[j][i]);
-					float dy = DETAIL * lie * (hsand[j + 1][i] - hsand[j][i]);
+					const float high = DETAIL * lie * (pressed ? 0.12f : 1.0f);
+					float dx = high * (hsand[j][i + 1] - hsand[j][i]);
+					float dy = high * (hsand[j + 1][i] - hsand[j][i]);
 					float mound = 0.0f;
 
 					if (bloom) {
@@ -864,6 +879,18 @@ Terrain_PaintTile(int packed)
 					c = Terrain_Shade(c, 0.58f + 0.42f * Terrain_Step(0.0f, 2.5f, inx));
 				if (shadedUp && iny < 2.5f)
 					c = Terrain_Shade(c, 0.58f + 0.42f * Terrain_Step(0.0f, 2.5f, iny));
+			}
+
+			if (pressed) {
+				const float sand = 1.0f - Terrain_Step(0.0f, 0.40f, rock[j][i]);
+				unsigned char *to = s_pressedPixels
+					+ 4 * (PRESSED_SIZE * (PRESSED_FINE * tiley + j / PRESSED_STEP) + PRESSED_FINE * tilex + i / PRESSED_STEP);
+
+				to[0] = Terrain_Byte(c.r * sand);
+				to[1] = Terrain_Byte(c.g * sand);
+				to[2] = Terrain_Byte(c.b * sand);
+				to[3] = Terrain_Byte(255.0f * sand);
+			}
 			}
 
 			out[0] = Terrain_Byte(c.r);
@@ -949,13 +976,21 @@ Terrain_Begin(void)
 
 		al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR);
 		s_picture = al_create_bitmap(PICTURE_SIZE, PICTURE_SIZE);
+		s_pressed = al_create_bitmap(PRESSED_SIZE, PRESSED_SIZE);
+		s_rock = al_create_bitmap(SIZE, SIZE);
 		al_set_new_bitmap_flags(flags);
 	}
 
 	if (s_pixels == NULL)
 		s_pixels = calloc(4, PICTURE_SIZE * PICTURE_SIZE);
 
-	bool enough = (s_picture != NULL && s_pixels != NULL && Terrain_LoadTexture(TEXTURE_GRAVEL) && Terrain_LoadTexture(TEXTURE_ROCK));
+	if (s_pressedPixels == NULL)
+		s_pressedPixels = calloc(4, PRESSED_SIZE * PRESSED_SIZE);
+
+	if (s_rockPixels == NULL)
+		s_rockPixels = calloc(4, SIZE * SIZE);
+
+	bool enough = (s_picture != NULL && s_pixels != NULL && s_pressedPixels != NULL && Terrain_LoadTexture(TEXTURE_GRAVEL) && Terrain_LoadTexture(TEXTURE_ROCK));
 
 	for (int m = 0; m < NUM_MASKS; m++) {
 		if (s_raw[m] == NULL)
@@ -1038,6 +1073,38 @@ Terrain_SetTile(int packed, uint16 iconID)
 	Terrain_Touch(tilex, tiley, 3);
 }
 
+/* From the pixels to the picture, a square of tiles. */
+static void
+Terrain_Upload(ALLEGRO_BITMAP *picture, const unsigned char *pixels, int detail, int tilex, int tiley, int tiles)
+{
+	const int x = detail * TILE * tilex, y = detail * TILE * tiley, w = detail * TILE * tiles;
+	ALLEGRO_LOCKED_REGION *reg = al_lock_bitmap_region(picture, x, y, w, w, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_WRITEONLY);
+
+	if (reg == NULL)
+		return;
+
+	for (int j = 0; j < w; j++)
+		memcpy((unsigned char *)reg->data + reg->pitch * j, pixels + 4 * (detail * SIZE * (y + j) + x), 4 * w);
+
+	al_unlock_bitmap(picture);
+}
+
+static void
+Terrain_PaintRockMask(int packed)
+{
+	const int px = TILE * (packed % MAP_SIZE_MAX), py = TILE * (packed / MAP_SIZE_MAX);
+
+	for (int y = py; y < py + TILE; y++) {
+		for (int x = px; x < px + TILE; x++) {
+			unsigned char *p = s_rockPixels + 4 * (SIZE * y + x);
+			const int sum = s_mask[MASK_ROCK][SIZE * y + x] + s_mask[MASK_MOUNTAIN][SIZE * y + x];
+
+			p[0] = p[1] = p[2] = 255;
+			p[3] = (sum > 255) ? 255 : sum;
+		}
+	}
+}
+
 /* After the tiles are set: paint those that changed. */
 void
 Terrain_End(void)
@@ -1057,6 +1124,8 @@ Terrain_End(void)
 
 	Terrain_ForDirtyTiles(Terrain_SoftenTile, num);
 	Terrain_ForDirtyTiles(Terrain_PaintTile, num);
+	if (s_rockPixels != NULL)
+		Terrain_ForDirtyTiles(Terrain_PaintRockMask, num);
 
 	/* One by one, unless there are many. */
 	const bool all = (num > 256);
@@ -1065,16 +1134,14 @@ Terrain_End(void)
 		if (!all && !s_dirty[i])
 			continue;
 
-		const int x = all ? 0 : FINE * (i % MAP_SIZE_MAX), y = all ? 0 : FINE * (i / MAP_SIZE_MAX);
-		const int w = all ? PICTURE_SIZE : FINE;
-		ALLEGRO_LOCKED_REGION *reg = al_lock_bitmap_region(s_picture, x, y, w, w, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_WRITEONLY);
+		const int tilex = all ? 0 : i % MAP_SIZE_MAX, tiley = all ? 0 : i / MAP_SIZE_MAX;
+		const int tiles = all ? MAP_SIZE_MAX : 1;
 
-		if (reg != NULL) {
-			for (int j = 0; j < w; j++)
-				memcpy((unsigned char *)reg->data + reg->pitch * j, s_pixels + 4 * (PICTURE_SIZE * (y + j) + x), 4 * w);
-
-			al_unlock_bitmap(s_picture);
-		}
+		Terrain_Upload(s_picture, s_pixels, DETAIL, tilex, tiley, tiles);
+		if (s_pressed != NULL)
+			Terrain_Upload(s_pressed, s_pressedPixels, TERRAIN_PRESSED_DETAIL, tilex, tiley, tiles);
+		if (s_rock != NULL && s_rockPixels != NULL)
+			Terrain_Upload(s_rock, s_rockPixels, 1, tilex, tiley, tiles);
 
 		if (all)
 			break;
@@ -1089,12 +1156,32 @@ Terrain_DrawTile(int tilex, int tiley, int x, int y)
 	al_draw_scaled_bitmap(s_picture, FINE * tilex, FINE * tiley, FINE, FINE, x, y, TILE, TILE, 0);
 }
 
+ALLEGRO_BITMAP *
+Terrain_GetPressed(void)
+{
+	return s_made ? s_pressed : NULL;
+}
+
+bool
+Terrain_DrawRockMask(int x, int y, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha)
+{
+	if (!g_detailed_terrain || !s_made || s_rock == NULL || s_rockPixels == NULL)
+		return false;
+
+	al_draw_tinted_bitmap(s_rock, al_map_rgba(r, g, b, alpha), x, y, 0);
+	return true;
+}
+
 /* The display goes away, and the pictures with it. */
 void
 Terrain_Uninit(void)
 {
 	al_destroy_bitmap(s_picture);
+	al_destroy_bitmap(s_pressed);
+	al_destroy_bitmap(s_rock);
 	free(s_pixels);
+	free(s_pressedPixels);
+	free(s_rockPixels);
 
 	for (int i = 0; i < NUM_TEXTURES; i++) {
 		free(s_texture[i]);
@@ -1108,7 +1195,7 @@ Terrain_Uninit(void)
 		s_raw[m] = s_mask[m] = NULL;
 	}
 
-	s_picture = NULL;
-	s_pixels = NULL;
+	s_picture = s_pressed = s_rock = NULL;
+	s_pixels = s_pressedPixels = s_rockPixels = NULL;
 	s_made = false;
 }

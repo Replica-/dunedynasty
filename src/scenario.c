@@ -30,6 +30,7 @@
 #include "pool/pool_unit.h"
 #include "shape.h"
 #include "enum_string.h"
+#include "replicamode.h"
 #include "sprites.h"
 #include "string.h"
 #include "structure.h"
@@ -1006,8 +1007,10 @@ Campaign_Load(void)
 
 	if (g_campaign_selected == l_campaign_selected
 	 && g_campaign_selected != CAMPAIGNID_SKIRMISH
-	 && g_campaign_selected != CAMPAIGNID_MULTIPLAYER)
+	 && g_campaign_selected != CAMPAIGNID_MULTIPLAYER) {
+		ReplicaMode_ApplyStats();
 		return;
+	}
 
 	Campaign *camp = &g_campaign_list[g_campaign_selected];
 
@@ -1021,6 +1024,7 @@ Campaign_Load(void)
 	Campaign_ReadHouseIni();
 	Campaign_ApplyDefaultHouseTraits();
 	String_ReloadCampaignStrings();
+	ReplicaMode_ApplyStats();
 
 	l_campaign_selected = g_campaign_selected;
 }
@@ -1211,6 +1215,7 @@ Scenario_Create_Unit(enum HouseType houseType, enum UnitType unitType,
 	u = Unit_Allocate(UNIT_INDEX_INVALID, unitType, houseType);
 	if (u == NULL) return;
 	u->o.flags.s.byScenario = true;
+	u->awaitsDiscovery = (unitType == UNIT_SANDWORM);
 
 	u->o.hitpoints   = hitpoints * g_table_unitInfo[unitType].o.hitpoints / 256;
 	u->o.position    = position;
@@ -1227,7 +1232,7 @@ Scenario_Create_Unit(enum HouseType houseType, enum UnitType unitType,
 	/* XXX -- There is no way this is ever possible, as the beingBuilt flag is unset by Unit_Allocate() */
 	if (!u->o.flags.s.isNotOnMap)
 		// @REplica no point in sending a unit for ambush if its just going to die, but the starter levels you kinda expect kamikaze
-		if (u->actionID == ACTION_AMBUSH && unitType != UNIT_SANDWORM && g_campaignID > 2)
+		if (g_replicaMode && u->actionID == ACTION_AMBUSH && unitType != UNIT_SANDWORM && g_campaignID > 2)
 			Unit_Server_SetAction(u, ACTION_AREA_GUARD);
 		else
 			Unit_Server_SetAction(u, u->actionID);

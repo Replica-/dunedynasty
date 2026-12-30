@@ -56,7 +56,9 @@ extern "C" {
  * Sample instance 1 for acknowledgements.
  * Other instances for general battle sounds.
  */
-#define MAX_SAMPLE_INSTANCES 12
+#define FIRST_EFFECT_INSTANCE 2
+#define MAX_SAMPLE_INSTANCES 8      /* The narrator, the units' voices, and 6 sound effects at once. */
+#define MAX_SAME_SAMPLE 2           /* Of those effects, as many the same. */
 
 enum MusicStreamType {
 	MUSICSTREAM_NONE,
@@ -904,7 +906,7 @@ AudioA5_PlaySample(enum SampleID sampleID, float volume, float pan)
 		idx_end = 1;
 		gain = sound_volume * volume;
 	} else {
-		idx_start = 2;
+		idx_start = FIRST_EFFECT_INSTANCE;
 		idx_end = MAX_SAMPLE_INSTANCES - 1;
 		gain = sound_volume * volume;
 	}
@@ -921,6 +923,23 @@ AudioA5_PlaySampleRaw(enum SampleID sampleID, float volume, float pan, int idx_s
 	if (pan < -100.0f)
 		pan = ALLEGRO_AUDIO_PAN_NONE;
 
+	/* Also for the cutscenes, which ask for a fixed range. */
+	if (idx_end > MAX_SAMPLE_INSTANCES - 1)
+		idx_end = MAX_SAMPLE_INSTANCES - 1;
+
+	/* A big fight is not one sound over and over: a few of the same at a time will do. */
+	if (idx_end - idx_start + 1 > MAX_SAME_SAMPLE) {
+		int same = 0;
+
+		for (int i = idx_start; i <= idx_end; i++) {
+			if (al_get_sample_instance_playing(s_instance[i]) && al_get_sample(s_instance[i]) == s_sample[sampleID])
+				same++;
+		}
+
+		if (same >= MAX_SAME_SAMPLE)
+			return false;
+	}
+
 	for (int i = idx_start; i <= idx_end; i++) {
 		ALLEGRO_SAMPLE_INSTANCE *si = s_instance[i];
 
@@ -936,6 +955,27 @@ AudioA5_PlaySampleRaw(enum SampleID sampleID, float volume, float pan, int idx_s
 		return true;
 	}
 
+	/* All busy: a sound that is clearly louder, so nearer, takes the place of the quietest effect. */
+	if (idx_start == FIRST_EFFECT_INSTANCE) {
+		ALLEGRO_SAMPLE_INSTANCE *quietest = s_instance[idx_start];
+
+		for (int i = idx_start + 1; i <= idx_end; i++) {
+			if (al_get_sample_instance_gain(s_instance[i]) < al_get_sample_instance_gain(quietest))
+				quietest = s_instance[i];
+		}
+
+		if (volume > 1.25f * al_get_sample_instance_gain(quietest)) {
+			al_stop_sample_instance(quietest);
+
+			if (al_set_sample(quietest, s_sample[sampleID])) {
+				al_set_sample_instance_gain(quietest, volume);
+				al_set_sample_instance_pan(quietest, pan);
+				al_play_sample_instance(quietest);
+				return true;
+			}
+		}
+	}
+
 	return false;
 }
 
@@ -948,8 +988,8 @@ AudioA5_PollNarrator(void)
 /*--------------------------------------------------------------*/
 
 /* Radio voices: extra spoken lines for selecting and ordering units, loaded
- * from <data dir>/radio/ (the Piper set), <data dir>/radio_kokoro/ or both,
- * as g_radio_voice_set says, then <voice name>/{sel,ack,bsy}_*.wav.  Each voice
+ * from <data dir>/radio_acted/, radio/ (the Piper set) or radio_kokoro/,
+ * as g_radio_voice_set says, then <voice name>/{sel,ack,bsy,hot,ovr}_*.wav.  Each voice
  * is a character, and each unit keeps the same one.
  */
 
@@ -975,7 +1015,7 @@ AudioA5_LoadRadioVoice(const char *dir)
 	}
 
 	const int voice = s_radio_voices;
-	static const char *prefix[RADIO_NUM_KINDS] = { "sel_", "ack_", "bsy_" };
+	static const char *prefix[RADIO_NUM_KINDS] = { "sel_", "ack_", "bsy_", "hot_", "ovr_" };
 
 	for (ALLEGRO_FS_ENTRY *e = al_read_directory(d); e != NULL; e = al_read_directory(d)) {
 		const char *path = al_get_fs_entry_name(e);
@@ -1035,10 +1075,10 @@ AudioA5_LoadRadioVoiceSet(const char *dataDir, const char *folder)
 void
 AudioA5_LoadRadioVoices(const char *dataDir)
 {
-	if (g_radio_voice_set != RADIO_VOICES_KOKORO)
-		AudioA5_LoadRadioVoiceSet(dataDir, "radio");
-	if (g_radio_voice_set != RADIO_VOICES_PIPER)
-		AudioA5_LoadRadioVoiceSet(dataDir, "radio_kokoro");
+	static const char *folder[RADIO_VOICES_NUM_SETS] = { "radio_acted", "radio", "radio_kokoro" };
+	const int set = (0 <= g_radio_voice_set && g_radio_voice_set < RADIO_VOICES_NUM_SETS) ? g_radio_voice_set : RADIO_VOICES_ACTED;
+
+	AudioA5_LoadRadioVoiceSet(dataDir, folder[set]);
 }
 
 int

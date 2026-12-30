@@ -33,13 +33,13 @@ extern bool g_disable_attack_music;
 extern bool g_radio_voices; /* [audio] radio_voices: spoken lines when selecting and ordering units. */
 
 enum RadioVoiceSet {
-	RADIO_VOICES_BOTH,      /* Both sets: each unit gets a voice from either. */
+	RADIO_VOICES_ACTED,     /* <data dir>/radio_acted: they shout when under fire. */
 	RADIO_VOICES_PIPER,     /* <data dir>/radio */
 	RADIO_VOICES_KOKORO,    /* <data dir>/radio_kokoro */
 	RADIO_VOICES_NUM_SETS
 };
 
-extern int g_radio_voice_set; /* [audio] radio_voice_set: 0 both, 1 Piper, 2 Kokoro. */
+extern int g_radio_voice_set; /* [audio] radio_voice_set: 0 acted, 1 Piper, 2 Kokoro. */
 
 extern bool g_opl_mame;
 extern char sound_font_path[1024];
@@ -68,7 +68,7 @@ extern bool Audio_Poll(void);
 
 #include "audio_a5.h"
 
-extern bool Audio_PlayRadioVoice(int voiceSeed, enum RadioKind kind);
+extern bool Audio_PlayRadioVoice(int voiceSeed, enum RadioKind kind);   /* Also true if it kept quiet, not to talk too much. */
 extern void Audio_PlayThump(float volume, float pan);
 extern void Audio_SetSandstormWind(float volume);
 

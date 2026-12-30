@@ -4,6 +4,7 @@
  */
 
 #include <assert.h>
+#include <limits.h>
 #include <math.h>
 #include "os/math.h"
 
@@ -11,6 +12,8 @@
 
 #include "enhancement.h"
 #include "map.h"
+#include "opendune.h"
+#include "replicamode.h"
 #include "pool/pool.h"
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
@@ -101,6 +104,7 @@ static AISquad s_aisquad[SQUADID_MAX + 1];
 
 static uint16 GuardPost_PickReplacement(enum HouseType houseID, uint32 buildable);
 static int UnitAI_CountUnits(enum HouseType houseID, enum UnitType unit_type);
+static Unit *UnitAI_SquadFindFirst(PoolFindStruct *find, const AISquad *squad);
 static Unit *UnitAI_SquadFindNext(PoolFindStruct *find, const AISquad *squad);
 
 /*--------------------------------------------------------------*/
@@ -108,7 +112,7 @@ static Unit *UnitAI_SquadFindNext(PoolFindStruct *find, const AISquad *squad);
 bool
 AI_IsBrutalAI(enum HouseType houseID)
 {
-	return (enhancement_brutal_ai && !House_AreAllied(houseID, g_playerHouseID));
+	return (g_replicaMode && enhancement_brutal_ai && !House_AreAllied(houseID, g_playerHouseID));
 }
 
 /*--------------------------------------------------------------*/
@@ -585,6 +589,9 @@ static int64_t s_openingReleasedFor = -1;
 static bool
 UnitAI_InOpeningPeriod(void)
 {
+	if (!g_replicaMode)
+		return false;
+
 	const int64_t opening = Tools_AdjustToGameSpeed(60 * AI_OPENING_SECONDS, 1, 0xFFFF, true);
 
 	return (g_timerGame - g_tickScenarioStart) < opening;
@@ -613,7 +620,7 @@ UnitAI_ReleaseOpeningUnits(void)
 {
 	PoolFindStruct find;
 
-	if (s_openingReleasedFor == g_tickScenarioStart || UnitAI_InOpeningPeriod())
+	if (!g_replicaMode || s_openingReleasedFor == g_tickScenarioStart || UnitAI_InOpeningPeriod())
 		return;
 
 	s_openingReleasedFor = g_tickScenarioStart;
@@ -735,7 +742,7 @@ void
 UnitAI_RegisterGuardLoss(const Unit *u)
 {
 	/* A guard sent off to escort a harvester already has its replacement. */
-	if (!GuardPost_IsGuard(u) || HarvesterEscort_IsMember(u))
+	if (!g_replicaMode || !GuardPost_IsGuard(u) || HarvesterEscort_IsMember(u))
 		return;
 
 	GuardPost_Add(u->o.houseID, u->o.type, Tile_PackTile(u->o.position));
@@ -961,7 +968,7 @@ UnitAI_HarvesterAttacked(Unit *harvester, const Unit *attacker)
 {
 	HarvesterEscort *escort = NULL;
 
-	if (harvester == NULL || attacker == NULL)
+	if (!g_replicaMode || harvester == NULL || attacker == NULL)
 		return;
 
 	if (harvester->o.type != UNIT_HARVESTER || House_IsHuman(harvester->o.houseID))
@@ -1113,6 +1120,77 @@ UnitAI_ClampWaypoint(int *x, int *y)
 	*y = clamp(mapInfo->minY, *y, mapInfo->minY + mapInfo->sizeY - 1);
 }
 
+/* Can the vehicles of a squad stand there? */
+static bool
+UnitAI_IsOpenGround(int x, int y)
+{
+	const uint16 packed = Tile_PackXY(x, y);
+	const enum LandscapeType type = Map_GetLandscapeType(packed);
+
+	return Map_IsValidPosition(packed) && !g_map[packed].hasStructure
+		&& g_table_landscapeInfo[type].movementSpeed[MOVEMENT_TRACKED] != 0
+		&& g_table_landscapeInfo[type].movementSpeed[MOVEMENT_WHEELED] != 0;
+}
+
+/* Move a waypoint inside the map and to the nearest open ground.  Returns how far it went, or -1. */
+static int
+UnitAI_FixWaypoint(int *x, int *y)
+{
+	const int x0 = *x, y0 = *y;
+
+	UnitAI_ClampWaypoint(x, y);
+
+	const int cx = *x, cy = *y;
+
+	for (int r = 0; r <= 5; r++) {
+		for (int dy = -r; dy <= r; dy++) {
+			for (int dx = -r; dx <= r; dx++) {
+				int tx = cx + dx, ty = cy + dy;
+
+				if (max(abs(dx), abs(dy)) != r)
+					continue;
+
+				UnitAI_ClampWaypoint(&tx, &ty);
+				if (UnitAI_IsOpenGround(tx, ty)) {
+					*x = tx;
+					*y = ty;
+					return max(abs(tx - x0), abs(ty - y0));
+				}
+			}
+		}
+	}
+
+	return -1;
+}
+
+/* Enemy buildings that a squad would run into on a straight way from one tile to another; armed ones count for more. */
+static int
+UnitAI_CountDefences(enum HouseType houseID, int x1, int y1, int x2, int y2)
+{
+	PoolFindStruct find;
+	int count = 0;
+
+	for (const Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_INVALID);
+			s != NULL;
+			s = Structure_FindNext(&find)) {
+		if (s->o.flags.s.isNotOnMap || House_AreAllied(houseID, s->o.houseID))
+			continue;
+
+		const bool armed = (s->o.type == STRUCTURE_TURRET || s->o.type == STRUCTURE_ROCKET_TURRET);
+		const float range = armed ? 8.0f : 5.0f;
+		const float px = Tile_GetPosX(s->o.position) - x1, py = Tile_GetPosY(s->o.position) - y1;
+		const float wx = x2 - x1, wy = y2 - y1;
+		const float len = wx * wx + wy * wy;
+		const float k = (len <= 0.0f) ? 0.0f : clamp(0.0f, (px * wx + py * wy) / len, 1.0f);
+		const float ex = px - k * wx, ey = py - k * wy;
+
+		if (ex * ex + ey * ey < range * range)
+			count += armed ? 3 : 1;
+	}
+
+	return count;
+}
+
 static void
 UnitAI_SquadPlotWaypoints(AISquad *squad, Unit *unit, uint16 target_encoded)
 {
@@ -1128,48 +1206,127 @@ UnitAI_SquadPlotWaypoints(AISquad *squad, Unit *unit, uint16 target_encoded)
 	float dy = targety - originy;
 	float theta = atan2f(dy, dx);
 
-	const int planID = Tools_RandomLCG_Range(0, NUM_AISQUAD_ATTACK_PLANS - 1);
-	const AISquadPlan *plan = &aisquad_attack_plan[planID];
+	int best_score = INT_MAX;
 
-	int detourx1 = targetx + plan->distance1 * cos(theta + plan->angle1 * M_PI / 180.0f);
-	int detoury1 = targety - plan->distance1 * sin(theta + plan->angle1 * M_PI / 180.0f);
-	int detourx2 = targetx + plan->distance2 * cos(theta + plan->angle2 * M_PI / 180.0f);
-	int detoury2 = targety - plan->distance2 * sin(theta + plan->angle2 * M_PI / 180.0f);
-	int detourx3 = targetx + plan->distance3 * cos(theta + plan->angle3 * M_PI / 180.0f);
-	int detoury3 = targety - plan->distance3 * sin(theta + plan->angle3 * M_PI / 180.0f);
+	/* Come at the base from the side or from behind.  Of the ways round it, take the one that
+	 * passes the fewest defences and fits on the map, with some chance to it so that the
+	 * player cannot tell which it will be.
+	 */
+	for (int planID = AISQUAD_FLANK_A; planID < NUM_AISQUAD_ATTACK_PLANS; planID++) {
+		const AISquadPlan *plan = &aisquad_attack_plan[planID];
+		const float distance[3] = { plan->distance1, plan->distance2, plan->distance3 };
+		const float angle[3] = { plan->angle1, plan->angle2, plan->angle3 };
+		int score = Tools_RandomLCG_Range(0, 8);
+		int fromx = originx, fromy = originy;
+		uint16 waypoint[3];
+
+		for (int i = 0; i < 3; i++) {
+			int x = targetx + distance[i] * cos(theta + angle[i] * M_PI / 180.0f);
+			int y = targety - distance[i] * sin(theta + angle[i] * M_PI / 180.0f);
+			const int moved = UnitAI_FixWaypoint(&x, &y);
+
+			score += (moved < 0) ? 100 : moved;
+			score += 2 * UnitAI_CountDefences(squad->houseID, fromx, fromy, x, y);
+
+			waypoint[i] = Tile_PackXY(x, y);
+			fromx = x;
+			fromy = y;
+		}
+
+		if (score < best_score) {
+			best_score = score;
+			squad->plan = planID;
+
+			for (int i = 0; i < 3; i++)
+				squad->waypoint[AISQUAD_DETOUR1 + i] = waypoint[i];
+		}
+	}
 
 	/* Try to disperse to not clog up the factory. */
 	originx += Tools_RandomLCG_Range(0, 9) - 5;
 	originy += Tools_RandomLCG_Range(0, 9) - 5;
 
-	UnitAI_ClampWaypoint(&originx, &originy);
-	UnitAI_ClampWaypoint(&detourx1, &detoury1);
-	UnitAI_ClampWaypoint(&detourx2, &detoury2);
-	UnitAI_ClampWaypoint(&detourx3, &detoury3);
-
-	squad->plan = planID;
-
 	/* Assemble here before the operation. */
-	squad->waypoint[0] = Tile_PackXY(originx, originy);
-
-	if (g_map[squad->waypoint[0]].hasStructure)
-		squad->waypoint[0] = Tile_PackTile(unit->o.position);
+	if (UnitAI_FixWaypoint(&originx, &originy) < 0) {
+		squad->waypoint[0] = origin;
+	} else {
+		squad->waypoint[0] = Tile_PackXY(originx, originy);
+	}
 
 	squad->waypoint[1] = squad->waypoint[0];
-
-	/* Detours. */
-	squad->waypoint[2] = Tile_PackXY(detourx1, detoury1);
-	squad->waypoint[3] = Tile_PackXY(detourx2, detoury2);
-	squad->waypoint[4] = Tile_PackXY(detourx3, detoury3);
-
 	squad->target = target_encoded;
+}
+
+/* What the fighting vehicles of a house are worth, all of its enemies' for enemy. */
+static int
+UnitAI_ArmyStrength(enum HouseType houseID, bool enemy)
+{
+	PoolFindStruct find;
+	int strength = 0;
+
+	for (const Unit *u = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_INVALID);
+			u != NULL;
+			u = Unit_FindNext(&find)) {
+		if (enemy ? House_AreAllied(houseID, Unit_GetHouseID(u)) : (Unit_GetHouseID(u) != houseID))
+			continue;
+
+		if (UNIT_LAUNCHER <= u->o.type && u->o.type <= UNIT_QUAD)
+			strength += g_table_unitInfo[u->o.type].o.buildCredits;
+	}
+
+	return strength;
+}
+
+/* How many units attack together: three in the first missions and up to seven in the last,
+ * more against a strong army, and fewer when there is little to beat.
+ */
+static int
+UnitAI_SquadSize(enum HouseType houseID)
+{
+	const int ours = UnitAI_ArmyStrength(houseID, false);
+	const int theirs = UnitAI_ArmyStrength(houseID, true);
+	int size = 3 + min(g_campaignID, 8) / 2;
+
+	if (theirs > 2 * ours) {
+		size += 2;
+	} else if (theirs > ours) {
+		size += 1;
+	} else if (2 * theirs < ours) {
+		size -= 1;
+	}
+
+	return clamp(3, size, 9);
+}
+
+/* Time to get the squad to its next waypoint; one that is stuck does not hold up the others forever. */
+static void
+UnitAI_SquadStartStage(AISquad *squad)
+{
+	squad->formation_timeout = g_timerGame + Tools_AdjustToGameSpeed(60 * 120, 1, 0xFFFF, true);
+}
+
+/* The units on their way do not ask where to go again until they are there. */
+static void
+UnitAI_SquadMoveOn(AISquad *squad)
+{
+	PoolFindStruct find;
+
+	if (squad->state < AISQUAD_ASSEMBLE_SQUAD || squad->state > AISQUAD_DETOUR3)
+		return;
+
+	for (Unit *u = UnitAI_SquadFindFirst(&find, squad);
+			u != NULL;
+			u = UnitAI_SquadFindNext(&find, squad)) {
+		if (u->actionID == ACTION_HUNT)
+			Unit_SetDestination(u, Tools_Index_Encode(squad->waypoint[squad->state], IT_TILE));
+	}
 }
 
 static Unit *
 UnitAI_SquadFindFirst(PoolFindStruct *find, const AISquad *squad)
 {
 	find->houseID = squad->houseID;
-	find->type    = UNIT_INVALID;
+	find->type    = 0xFFFF;     /* Any; not UNIT_INVALID, which finds nothing. */
 	find->index   = 0xFFFF;
 
 	return UnitAI_SquadFindNext(find, squad);
@@ -1188,15 +1345,47 @@ UnitAI_SquadFindNext(PoolFindStruct *find, const AISquad *squad)
 	return NULL;
 }
 
+/* The building closest to an enemy unit that is far away, or 0. */
+static uint16
+UnitAI_FindBaseOfUnit(const Unit *unit, const Unit *enemy)
+{
+	PoolFindStruct find;
+	const Structure *best = NULL;
+	int best_distance = INT_MAX;
+
+	if (enemy == NULL || !g_table_unitInfo[enemy->o.type].flags.isGroundUnit || enemy->o.type == UNIT_SANDWORM
+			|| House_AreAllied(unit->o.houseID, Unit_GetHouseID(enemy))
+			|| Tile_GetDistanceRoundedUp(unit->o.position, enemy->o.position) <= 12)
+		return 0;
+
+	for (const Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_INVALID);
+			s != NULL;
+			s = Structure_FindNext(&find)) {
+		if (s->o.flags.s.isNotOnMap || House_AreAllied(unit->o.houseID, s->o.houseID)
+				|| s->o.type == STRUCTURE_SLAB_1x1 || s->o.type == STRUCTURE_SLAB_2x2 || s->o.type == STRUCTURE_WALL)
+			continue;
+
+		const int distance = Tile_GetDistanceRoundedUp(s->o.position, enemy->o.position);
+
+		if (distance < best_distance) {
+			best_distance = distance;
+			best = s;
+		}
+	}
+
+	return (best == NULL) ? 0 : Tools_Index_Encode(best->o.index, IT_STRUCTURE);
+}
+
+/* A squad that does not fill up settles for one unit less each time this has passed, down to two. */
+#define SQUAD_RECRUIT_SECONDS 40
+
 static void
 UnitAI_AssignSquad(Unit *unit, uint16 destination)
 {
 	enum SquadID emptySquadID = SQUADID_INVALID;
 	int distance;
 
-	if ((unit->actionID != ACTION_HUNT) ||
-		(unit->aiSquad != SQUADID_INVALID) ||
-		Tools_Index_GetType(destination) == IT_UNIT)
+	if (unit->actionID != ACTION_HUNT || unit->aiSquad != SQUADID_INVALID)
 		return;
 
 	/* Only attempt flank attacks with regular tanks. */
@@ -1206,6 +1395,14 @@ UnitAI_AssignSquad(Unit *unit, uint16 destination)
 	/* Don't trust deviated units! */
 	if (Unit_GetHouseID(unit) != unit->o.houseID)
 		return;
+
+	/* After a unit far away: attack the base it belongs to.  One close by is dealt with alone. */
+	if (Tools_Index_GetType(destination) == IT_UNIT) {
+		destination = UnitAI_FindBaseOfUnit(unit, Tools_Index_GetUnit(destination));
+
+		if (destination == 0)
+			return;
+	}
 
 	/* Consider joining a squad. */
 	for (enum SquadID aiSquad = SQUADID_1; aiSquad <= SQUADID_MAX; aiSquad++) {
@@ -1235,8 +1432,10 @@ UnitAI_AssignSquad(Unit *unit, uint16 destination)
 		unit->aiSquad = aiSquad;
 		squad->num_members++;
 
-		if (squad->num_members >= squad->max_members)
+		if (squad->num_members >= squad->max_members) {
 			squad->state++;
+			UnitAI_SquadStartStage(squad);
+		}
 
 		return;
 	}
@@ -1250,7 +1449,7 @@ UnitAI_AssignSquad(Unit *unit, uint16 destination)
 		return;
 
 	/* Create new squad and attack plan. */
-	if (Tools_Random_256() & 0x1) {
+	{
 		AISquad *squad = &s_aisquad[emptySquadID];
 
 		unit->aiSquad = emptySquadID;
@@ -1259,10 +1458,9 @@ UnitAI_AssignSquad(Unit *unit, uint16 destination)
 		squad->state = AISQUAD_RECRUITING;
 		squad->houseID = unit->o.houseID;
 		squad->num_members = 1;
-		squad->max_members = 3;
+		squad->max_members = UnitAI_SquadSize(squad->houseID);
 
-		/* 60 ticks per second, distance is roughly 30. */
-		squad->recruitment_timeout = g_timerGame + Tools_AdjustToGameSpeed(120 * (distance - 12), 1, 0xFFFF, true);
+		squad->recruitment_timeout = g_timerGame + Tools_AdjustToGameSpeed(60 * SQUAD_RECRUIT_SECONDS, 1, 0xFFFF, true);
 		UnitAI_SquadPlotWaypoints(squad, unit, destination);
 	}
 }
@@ -1289,8 +1487,11 @@ UnitAI_DetachFromSquad(Unit *unit)
 	if (unit->actionID != ACTION_HUNT)
 		Unit_Server_SetAction(unit, ACTION_HUNT);
 
+	AISquad *squad = &s_aisquad[unit->aiSquad];
+
 	unit->aiSquad = SQUADID_INVALID;
-	s_aisquad[unit->aiSquad].num_members--;
+	if (squad->num_members > 0)
+		squad->num_members--;
 }
 
 static void
@@ -1315,6 +1516,13 @@ UnitAI_AbortMission(Unit *unit, uint16 enemy)
 		return;
 
 	AISquad *squad = &s_aisquad[unit->aiSquad];
+
+	/* Still at home: this one deals with it, and the others keep gathering. */
+	if (squad->state <= AISQUAD_ASSEMBLE_SQUAD) {
+		if (enemy != 0)
+			Unit_SetTarget(unit, enemy);
+		return;
+	}
 
 	if (enemy != 0) {
 		squad->target = enemy;
@@ -1372,6 +1580,9 @@ UnitAI_SquadIsGathered(const AISquad *squad)
 		return true;
 
 	if (squad->state <= AISQUAD_DETOUR3) {
+		if (g_timerGame > squad->formation_timeout)
+			return true;
+
 		destination = Tile_UnpackTile(squad->waypoint[squad->state]);
 	} else if (squad->state == AISQUAD_BATTLE_FORMATION) {
 		return UnitAI_SquadIsInFormation(squad);
@@ -1466,14 +1677,23 @@ UnitAI_SquadLoop(void)
 			continue;
 
 		if (squad->state == AISQUAD_RECRUITING) {
-			if (g_timerGame > squad->recruitment_timeout)
+			if (g_timerGame > squad->recruitment_timeout) {
+				squad->max_members = max(2, squad->max_members - 1);
+				squad->recruitment_timeout = g_timerGame + Tools_AdjustToGameSpeed(60 * SQUAD_RECRUIT_SECONDS, 1, 0xFFFF, true);
+			}
+
+			if (squad->num_members >= squad->max_members) {
 				squad->state++;
+				UnitAI_SquadStartStage(squad);
+			}
 
 			continue;
 		}
 
 		if (UnitAI_SquadIsGathered(squad)) {
 			squad->state++;
+			UnitAI_SquadStartStage(squad);
+			UnitAI_SquadMoveOn(squad);
 
 			if (squad->state == AISQUAD_BATTLE_FORMATION) {
 				if (squad->num_members == 1) {

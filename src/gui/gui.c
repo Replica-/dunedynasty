@@ -1713,7 +1713,7 @@ GUI_String_Get_ByIndex(int16 stringID)
 				return "Off";
 			if (g_radio_voice_set == RADIO_VOICES_PIPER) return "Piper";
 			if (g_radio_voice_set == RADIO_VOICES_KOKORO) return "Kokoro";
-			return "Both";
+			return "Acted";
 
 		case -77: onoff = g_floating_log; break;
 		case -79: onoff = g_detailed_terrain; break;

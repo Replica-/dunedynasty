@@ -43,12 +43,16 @@
 #include "../os/common.h"
 #include "../os/math.h"
 
+#include "conquest_a5.h"
+#include "pillar_a5.h"
+#include "hdr_a5.h"
 #include "video_a5.h"
 
 #include "../common_a5.h"
 #include "../daynight.h"
 #include "../relief.h"
 #include "../terrain.h"
+#include "../tracks.h"
 #include "../config.h"
 #include "../enhancement.h"
 #include "../file.h"
@@ -59,6 +63,7 @@
 #include "../input/input_a5.h"
 #include "../input/mouse.h"
 #include "../map.h"
+#include "../newui/strategicmap.h"
 #include "../newui/viewport.h"
 #include "../opendune.h"
 #include "../scenario.h"
@@ -127,6 +132,11 @@ typedef struct FadeInAux {
 	int x, y;
 	int width;
 	int height;
+
+	/* The repainted conquest map: a region (or 0), or the whole surface. */
+	int region;
+	enum HouseType houseID;
+	bool surface;
 
 	/* Persistent random data. */
 	int cols[SCREEN_WIDTH];
@@ -689,6 +699,7 @@ VideoA5_UninitCPSStore(void)
 void
 VideoA5_Uninit(void)
 {
+	HdrA5_Uninit();
 	HDModels_Uninit();
 
 	for (enum HouseType houseID = HOUSE_HARKONNEN; houseID < HOUSE_NEUTRAL; houseID++) {
@@ -728,6 +739,8 @@ VideoA5_Uninit(void)
 	scratch = NULL;
 
 	VideoA5_UninitPreviews();
+	ConquestA5_Uninit();
+	PillarA5_Uninit();
 
 	al_destroy_bitmap(s_minimap);
 	s_minimap = NULL;
@@ -737,6 +750,7 @@ VideoA5_Uninit(void)
 
 	Relief_Uninit();
 	Terrain_Uninit();
+	Tracks_Uninit();
 	al_destroy_bitmap(icon_texture);
 	al_destroy_bitmap(icon_texture32);
 	al_destroy_bitmap(icon_texture48);
@@ -908,11 +922,11 @@ VideoA5_Tick(void)
 		A5_UseTransform(div);
 	}
 
-	if (s_post_shader != NULL)
+	if (s_post_shader != NULL && g_gl_post_fx)
 		VideoA5_PostFX();
 
-
-	al_flip_display();
+	if (!HdrA5_Flip(display))
+		al_flip_display();
 	al_clear_to_color(paltoRGB[0]);
 }
 
@@ -1171,6 +1185,23 @@ VideoA5_TickDissolve_LockedBitmap(FadeInAux *aux)
 }
 #endif
 
+/* Draw what is dissolving in or out.  The stencil lets only some of it through. */
+static void
+VideoA5_DrawDissolveSource(const FadeInAux *aux)
+{
+	if (aux->region > 0 && ConquestA5_DrawRegion(aux->houseID, aux->region, aux->x, aux->y))
+		return;
+
+	if (aux->surface && ConquestA5_DrawLayer(CONQUEST_LAYER_TERRAIN))
+		return;
+
+	if ((al_get_bitmap_width(aux->bmp) == aux->width) && (al_get_bitmap_height(aux->bmp) == aux->height)) {
+		al_draw_bitmap(aux->bmp, aux->x, aux->y, 0);
+	} else {
+		al_draw_bitmap_region(aux->bmp, aux->x, aux->y, aux->width, aux->height, aux->x, aux->y, 0);
+	}
+}
+
 #if 1
 /* Requires OpenGL, stencil buffer. */
 static void
@@ -1199,11 +1230,7 @@ VideoA5_DrawDissolve_GLStencil(const FadeInAux *aux)
 
 	glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
 
-	if ((al_get_bitmap_width(aux->bmp) == aux->width) && (al_get_bitmap_height(aux->bmp) == aux->height)) {
-		al_draw_bitmap(aux->bmp, aux->x, aux->y, 0);
-	} else {
-		al_draw_bitmap_region(aux->bmp, aux->x, aux->y, aux->width, aux->height, aux->x, aux->y, 0);
-	}
+	VideoA5_DrawDissolveSource(aux);
 
 	glDisable(GL_STENCIL_TEST);
 }
@@ -1226,8 +1253,9 @@ VideoA5_TickDissolve_GLStencil(FadeInAux *aux)
 	for (int i = 0; i < aux->width; i++) {
 		const int x = aux->x + aux->cols[i];
 		const int y = aux->y + aux->rows[j];
-		const float x1 = x;
-		const float x2 = x + 1.00f;
+		const bool map = (aux->region > 0 || aux->surface);     /* Wider in a wide window. */
+		const float x1 = map ? ConquestA5_MapX(x) : x;
+		const float x2 = map ? ConquestA5_MapX(x + 1.00f) : x + 1.00f;
 		const float y1 = y;
 		const float y2 = y + 1.00f;
 
@@ -1291,11 +1319,7 @@ VideoA5_DrawDissolve_D3DStencil(const FadeInAux *aux)
 	IDirect3DDevice9_SetRenderState(pDevice, D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
 	IDirect3DDevice9_SetRenderState(pDevice, D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
 
-	if ((al_get_bitmap_width(aux->bmp) == aux->width) && (al_get_bitmap_height(aux->bmp) == aux->height)) {
-		al_draw_bitmap(aux->bmp, aux->x, aux->y, 0);
-	} else {
-		al_draw_bitmap_region(aux->bmp, aux->x, aux->y, aux->width, aux->height, aux->x, aux->y, 0);
-	}
+	VideoA5_DrawDissolveSource(aux);
 
 	IDirect3DDevice9_SetRenderState(pDevice, D3DRS_STENCILENABLE, FALSE);
 }
@@ -1384,6 +1408,8 @@ VideoA5_InitFadeInSprite(ALLEGRO_BITMAP *src, int x, int y, int w, int h, bool f
 	aux->y = y;
 	aux->width = w;
 	aux->height = h;
+	aux->region = 0;
+	aux->surface = false;
 
 	switch (g_graphics_driver) {
 		case GRAPHICS_DRIVER_OPENGL:
@@ -2293,6 +2319,9 @@ VideoA5_DrawCPSSpecial(enum CPSID cpsID, enum HouseType houseID, int x, int y)
 		return;
 	}
 
+	if (cpsID == CPS_MENUBAR_MIDDLE && PillarA5_DrawMarble(x, y))
+		return;
+
 	if (CPS_SIDEBAR_TOP <= cpsID && cpsID <= CPS_SIDEBAR_BOTTOM) {
 		sx += 17 * houseID;
 
@@ -2344,7 +2373,10 @@ Video_InitFadeInCPS(const char *filename, int x, int y, int w, int h, bool fade_
 	if (cps == NULL)
 		return NULL;
 
-	return VideoA5_InitFadeInSprite(cps->bmp, x, y, w, h, fade_in);
+	FadeInAux *aux = VideoA5_InitFadeInSprite(cps->bmp, x, y, w, h, fade_in);
+
+	aux->surface = (strcmp(filename, "DUNEMAP.CPS") == 0);
+	return aux;
 }
 
 /*--------------------------------------------------------------*/
@@ -3688,7 +3720,14 @@ Video_InitFadeInShape(enum ShapeID shapeID, enum HouseType houseID, int x, int y
 
 	ALLEGRO_BITMAP *src = s_shape[shapeID][houseID];
 
-	return VideoA5_InitFadeInSprite(src, x, y, al_get_bitmap_width(src), al_get_bitmap_height(src), true);
+	FadeInAux *aux = VideoA5_InitFadeInSprite(src, x, y, al_get_bitmap_width(src), al_get_bitmap_height(src), true);
+
+	if (SHAPE_MAP_PIECE < shapeID && shapeID <= SHAPE_MAP_PIECE + STRATEGIC_MAP_MAX_REGIONS) {
+		aux->region = shapeID - SHAPE_MAP_PIECE;
+		aux->houseID = houseID;
+	}
+
+	return aux;
 }
 
 /*--------------------------------------------------------------*/
@@ -4309,6 +4348,18 @@ VideoA5_DrawShapePreview(enum ShapeID shapeID, float x, float y, float w, float 
 		Prim_FillRect_RGBA(x, y, x + w, y + h, 0x20, 0x20, 0x18, 0xFF);
 		Shape_DrawScale(shapeID, x + (w - iw) / 2, y, iw, h, 0, 0);
 	}
+}
+
+/* A part of the menu bar that stands out from it, with a soft shadow on the marble. */
+void
+VideoA5_DrawMenuBarPart(enum CPSID cpsID, int left, int top, int w, int h, int x, int y)
+{
+	const struct CPSSpecialCoord *coord = &cps_special_coord[cpsID];
+
+	for (int i = 3; i > 0; i--)
+		al_draw_filled_rectangle(x + 0.5f, y + 0.5f, x + w + 0.45f * i, y + h + 0.4f * i, al_map_rgba(0, 0, 0, 34));
+
+	al_draw_bitmap_region(interface_texture, coord->tx + left, coord->ty + top, w, h, x, y, 0);
 }
 
 /* A box like the one of the credits, for fewer digits. */

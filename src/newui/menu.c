@@ -38,11 +38,13 @@
 #include "../net/client.h"
 #include "../net/net.h"
 #include "../opendune.h"
+#include "../replicamode.h"
 #include "../scenario.h"
 #include "../sprites.h"
 #include "../string.h"
 #include "../table/sound.h"
 #include "../timer/timer.h"
+#include "../video/conquest_a5.h"
 #include "../video/video.h"
 #include "../video/video_a5.h"
 #include "../wsa.h"
@@ -54,6 +56,7 @@ enum {
 
 static int64_t subtitle_timer;
 Widget *main_menu_widgets;
+static Widget *pick_mode_widgets;
 static Widget *pick_house_widgets;
 static Widget *briefing_yes_no_widgets;
 static Widget *briefing_proceed_repeat_widgets;
@@ -149,6 +152,32 @@ MainMenu_InitWidgets(void)
 	}
 
 	subtitle_timer = -2 * SUBTITLE_FADE_TICKS;
+}
+
+/* The two panels of the screen where Original or Replica is chosen. */
+#define PICK_MODE_X(i)  (5.0f + 157.0f * (i))
+#define PICK_MODE_Y     20
+#define PICK_MODE_W     153
+#define PICK_MODE_H     173
+
+static void
+PickMode_InitWidgets(void)
+{
+	pick_mode_widgets = NULL;
+
+	for (int i = 0; i < 2; i++) {
+		Widget *w = GUI_Widget_Allocate(1 + i, (i == 0) ? SCANCODE_O : SCANCODE_R, (int)PICK_MODE_X(i), PICK_MODE_Y, SHAPE_INVALID, STR_NULL);
+
+		w->shortcut2 = (i == 0) ? SCANCODE_KEYPAD_4 : SCANCODE_KEYPAD_6;
+		w->width = PICK_MODE_W;
+		w->height = PICK_MODE_H;
+		memset(&w->flags, 0, sizeof(w->flags));
+		w->flags.loseSelect = true;
+		w->flags.buttonFilterLeft = 1;
+		w->flags.buttonFilterRight = 1;
+
+		pick_mode_widgets = GUI_Widget_Link(pick_mode_widgets, w);
+	}
 }
 
 static void
@@ -363,6 +392,7 @@ Menu_Init(void)
 	Config_GetCampaign();
 
 	MainMenu_InitWidgets();
+	PickMode_InitWidgets();
 	PickHouse_InitWidgets();
 	Lobby_InitWidgets();
 	Briefing_InitWidgets();
@@ -390,6 +420,7 @@ static void
 Menu_Uninit(void)
 {
 	Menu_FreeWidgets(main_menu_widgets);
+	Menu_FreeWidgets(pick_mode_widgets);
 	Menu_FreeWidgets(pick_house_widgets);
 	Menu_FreeWidgets(briefing_yes_no_widgets);
 	Menu_FreeWidgets(briefing_proceed_repeat_widgets);
@@ -432,7 +463,7 @@ MainMenu_Initialise(Widget *w)
 	prop13->height = 11 + 6 * g_fontCurrent->height;
 	prop13->width = w->width + 2*8;
 	prop13->xBase = (SCREEN_WIDTH - prop13->width)/2;
-	prop13->yBase = 150 - prop13->height/2;
+	prop13->yBase = 147 - prop13->height/2;
 
 	while (w != NULL) {
 		GUI_Widget_MakeNormal(w, false);
@@ -440,8 +471,9 @@ MainMenu_Initialise(Widget *w)
 	}
 }
 
-void
-MainMenu_DrawSubtitle(Widget *widget)
+/* painted: over the repainted title picture, instead of on black. */
+static void
+MainMenu_DrawSubtitle(Widget *widget, bool painted)
 {
 
 	// Draw subtitle
@@ -477,11 +509,24 @@ MainMenu_DrawSubtitle(Widget *widget)
 		colours[i + 1] = 215 + i;
 
 	GUI_InitColors(colours, 0, 15);
-	Prim_FillRect_i(0, y, SCREEN_WIDTH, y + g_fontIntro->height, 0);
-	GUI_DrawText(subtitle, x, y, colour, 0);
 
-	if (alpha > 0)
-		Prim_FillRect_RGBA(0, y, SCREEN_WIDTH, y + g_fontIntro->height, 0, 0, 0, alpha);
+	if (!painted)
+		Prim_FillRect_i(0, y, SCREEN_WIDTH, y + g_fontIntro->height, 0);
+
+	/* Red, like the title. */
+	if (painted)
+		colour = 144;
+
+	if (!painted || g_campaign_selected != CAMPAIGNID_DUNE_II || !ConquestA5_DrawSubtitle())
+		GUI_DrawText(subtitle, x, y, colour, 0);
+
+	if (alpha > 0) {
+		if (painted) {
+			ConquestA5_DrawTitleStrip(y - 3, y + g_fontIntro->height + 3, alpha / 255.0f);
+		} else {
+			Prim_FillRect_RGBA(0, y, SCREEN_WIDTH, y + g_fontIntro->height, 0, 0, 0, alpha);
+		}
+	}
 
 	// Draw arrows to change campaign
 	/* Width is 70/72 with the EU font, 73-75 with the US font. */
@@ -504,19 +549,77 @@ MainMenu_DrawSubtitle(Widget *widget)
 	}
 }
 
+/* A dark, see-through panel with a thin gold frame. */
+void
+Menu_DrawGoldPanel(float x1, float y1, float x2, float y2, int alpha)
+{
+	/* A soft shadow around it. */
+	for (int i = 6; i > 0; i--)
+		Prim_FillRect_RGBA(x1 - i * 0.7f, y1 - i * 0.6f, x2 + i * 0.7f, y2 + i * 0.6f, 0, 0, 0, 14);
+
+	Prim_FillRect_RGBA(x1, y1, x2, y2, 14, 7, 5, alpha);
+
+	Prim_Rect_RGBA(x1, y1, x2, y2, 60, 34, 8, 255, 1.6f);
+	Prim_Rect_RGBA(x1, y1, x2, y2, 214, 154, 58, 255, 0.7f);
+	Prim_Rect_RGBA(x1 + 2.0f, y1 + 1.7f, x2 - 2.0f, y2 - 1.7f, 150, 98, 30, 110, 0.3f);
+
+	/* Studs on the corners, like the ones on the conquest map. */
+	for (int i = 0; i < 4; i++) {
+		const float cx = (i & 1) ? x2 : x1;
+		const float cy = (i & 2) ? y2 : y1;
+
+		Prim_FillRect_RGBA(cx - 1.8f, cy - 1.5f, cx + 1.8f, cy + 1.5f, 60, 34, 8, 255);
+		Prim_FillRect_RGBA(cx - 1.4f, cy - 1.17f, cx + 1.4f, cy + 1.17f, 214, 154, 58, 255);
+		Prim_FillRect_RGBA(cx - 1.4f, cy - 1.17f, cx + 0.4f, cy + 0.33f, 255, 222, 140, 255);
+	}
+}
+
+/* The panel of the main menu, with the item under the mouse lit up. */
+static void
+MainMenu_DrawPanel(const Widget *widget)
+{
+	const WidgetProperties *prop = &g_widgetProperties[WINDOWID_MAINMENU_FRAME];
+	const float x1 = prop->xBase - 6.0f;
+	const float x2 = prop->xBase + prop->width + 6.0f;
+
+	Menu_DrawGoldPanel(x1, prop->yBase - 2.0f, x2, prop->yBase + prop->height + 2.0f, 190);
+
+	for (const Widget *w = widget; w != NULL; w = w->next) {
+		if (w->parentID != WINDOWID_MAINMENU_FRAME || !(w->state.hover1 || w->state.selected))
+			continue;
+
+		const float y = prop->yBase + w->offsetY - 1.0f;
+
+		Prim_FillRect_RGBA(x1 + 3.5f, y, x2 - 3.5f, y + w->height + 0.5f, 168, 60, 16, 120);
+		Prim_FillRect_RGBA(x1 + 3.5f, y, x1 + 4.7f, y + w->height + 0.5f, 255, 206, 110, 255);
+	}
+}
+
 static void
 MainMenu_Draw(Widget *widget)
 {
-	VideoA5_DrawCPSCoordinates(SEARCHDIR_GLOBAL_DATA_DIR, String_GenerateFilename("TITLE"),0,-20);
+	const bool painted = ConquestA5_DrawTitle();
 
-	MainMenu_DrawSubtitle(widget);
+	if (!painted)
+		VideoA5_DrawCPSCoordinates(SEARCHDIR_GLOBAL_DATA_DIR, String_GenerateFilename("TITLE"),0,-20);
+
+	MainMenu_DrawSubtitle(widget, painted);
 
 	GUI_DrawText_Wrapper(NULL, 0, 0, 0, 0, 0x22);
-	GUI_Widget_DrawBorder(WINDOWID_MAINMENU_FRAME, 2, 1);
+
+	if (painted) {
+		MainMenu_DrawPanel(widget);
+	} else {
+		GUI_Widget_DrawBorder(WINDOWID_MAINMENU_FRAME, 2, 1);
+	}
+
 	GUI_Widget_DrawAll(widget);
 
-	GUI_DrawText_Wrapper(VideoA5_HardwareEffectsAvailable() ? "Replica 1.0 [OpenGL]" : "Replica 1.0",
-			SCREEN_WIDTH, SCREEN_HEIGHT - 9, 133, 0, 0x221);
+	/* In the corner of the window, which may be wider than the menu. */
+	const ScreenDiv *div = &g_screenDiv[SCREENDIV_MENU];
+	const int right = SCREEN_WIDTH + (int)(div->x / div->scalex) - 2;
+
+	GUI_DrawText_Wrapper("Replica 1.0", right, SCREEN_HEIGHT - 9, painted ? 216 : 133, 0, 0x221);
 }
 
 static void
@@ -572,6 +675,20 @@ MainMenu_SelectCampaign(int campaignID, int delta)
 	g_campaign_selected = campaignID;
 }
 
+/* The stars of the title screen twinkle: draw it again thirty times a second. */
+static bool
+MainMenu_StarsMoved(void)
+{
+	static int64_t last;
+	const int64_t curr_ticks = Timer_GetTicks();
+
+	if (last <= curr_ticks && curr_ticks - last < 2)
+		return false;
+
+	last = curr_ticks;
+	return true;
+}
+
 static enum MenuAction
 MainMenu_Loop(void)
 {
@@ -586,7 +703,7 @@ MainMenu_Loop(void)
 			g_campaignID = 0;
 			Campaign_Load();
 			MainMenu_SetupBlink(main_menu_widgets, widgetID);
-			return MENU_BLINK_CONFIRM | MENU_PICK_HOUSE;
+			return MENU_BLINK_CONFIRM | MENU_PICK_MODE;
 
 		case 0x8000 | MENU_REPLAY_INTRODUCTION:
 			MainMenu_SetupBlink(main_menu_widgets, widgetID);
@@ -603,6 +720,7 @@ MainMenu_Loop(void)
 			return MENU_BLINK_CONFIRM | MENU_LOAD_GAME;
 
 		case 0x8000 | MENU_PICK_LOBBY:
+			ReplicaMode_Set(true);
 			main_menu_campaign_selected = g_campaign_selected;
 			enhancement_fog_of_war_backup = enhancement_fog_of_war;
 			enhancement_smooth_unit_animation_backup = enhancement_smooth_unit_animation;
@@ -630,6 +748,9 @@ MainMenu_Loop(void)
 	if (curr_ticks - subtitle_timer <= 2 * SUBTITLE_FADE_TICKS)
 		redraw = true;
 
+	if (MainMenu_StarsMoved())
+		redraw = true;
+
 	if (MainMenu_IsDirty(main_menu_widgets))
 		redraw = true;
 
@@ -653,6 +774,111 @@ MainMenu_BlinkLoop(int64_t blink_start)
 		Video_SetPalette(blink_col[(ticks / 3) & 0x1], 6, 1);
 		return false;
 	}
+}
+
+/*--------------------------------------------------------------*/
+
+/* A line of text a sixth smaller than usual, so that it fits in the panel. */
+static void
+PickMode_DrawLine(const char *str, float x, float y, uint8 colour)
+{
+	const ALLEGRO_TRANSFORM old = *al_get_current_transform();
+	ALLEGRO_TRANSFORM trans;
+
+	al_build_transform(&trans, x, y, 5.0f / 6.0f, 5.0f / 6.0f, 0.0f);
+	al_compose_transform(&trans, &old);
+	al_use_transform(&trans);
+	GUI_DrawText_Wrapper(str, 0, 0, colour, 0, 0x22);
+	al_use_transform(&old);
+}
+
+static void
+PickMode_Draw(void)
+{
+	/* The same subject on the same line of both. */
+	static const struct {
+		const char *name;
+		const char *level;
+		const char *line[7];
+	} mode[2] = {
+		{ "ORIGINAL", "Normal", {
+			"Enemy builds slowly at first",
+			"Worms leave when full",
+			"Refinery brings a harvester",
+			"Always day, calm weather",
+			"No spice tax",
+			"Ornithopters fly alone",
+			"Death Hand is one big blast",
+		} },
+		{ "REPLICA", "Difficult", {
+			"Enemy builds as fast as you",
+			"> 3 harvesters spawn worms",
+			"You pay for every harvester",
+			"Dark nights and sandstorms",
+			"Sardaukar take a spice tax",
+			"You fly the ornithopters",
+			"Death Hand leaves toxic gas",
+		} }
+	};
+
+	const uint8 textColour = 18;
+
+	ConquestA5_DrawModeBack();
+	GUI_DrawText_Wrapper("Choose how to play", SCREEN_WIDTH / 2, 6, 216, 0, 0x122);
+
+	for (int i = 0; i < 2; i++) {
+		const Widget *w = GUI_Widget_Get_ByIndex(pick_mode_widgets, 1 + i);
+		const bool lit = w->state.hover1;
+		const float x1 = PICK_MODE_X(i), y1 = PICK_MODE_Y;
+		const float x2 = x1 + PICK_MODE_W, y2 = y1 + PICK_MODE_H;
+		const float pictureH = (PICK_MODE_W - 4) * 650.0f / 1280.0f / 1.2f;
+
+		Menu_DrawGoldPanel(x1, y1, x2, y2, 215);
+		ConquestA5_DrawModePicture(i == 1, x1 + 2.0f, y1 + 1.7f, PICK_MODE_W - 4, pictureH, lit ? 1.0f : 0.8f);
+
+		/* The name on the picture, over a shade. */
+		const float ph = y1 + 1.7f + pictureH;
+		for (int k = 0; k < 16; k++)
+			Prim_FillRect_RGBA(x1 + 2.0f, ph - 16 + k, x2 - 2.0f, ph - 15 + k, 14, 7, 5, 13 * k);
+		Prim_FillRect_RGBA(x1 + 2.0f, ph, x2 - 2.0f, ph + 0.5f, 150, 98, 30, 255);
+		GUI_DrawText_Wrapper(mode[i].name, x1 + 7, ph - 11, 216, 0, 0x22);
+
+		GUI_DrawText_Wrapper(mode[i].level, x2 - 7, ph - 11, textColour, 0, 0x222);
+
+		int y = (int)ph + 9;
+		for (int k = 0; k < 7; k++, y += 13) {
+			Prim_FillRect_RGBA(x1 + 7.0f, y + 2.6f, x1 + 9.4f, y + 4.6f, 214, 154, 58, 255);
+			PickMode_DrawLine(mode[i].line[k], x1 + 12, y - 0.5f, textColour);
+		}
+
+		if (lit)
+			Prim_Rect_RGBA(x1, y1, x2, y2, 255, 222, 140, 255, 1.6f);
+	}
+}
+
+static enum MenuAction
+PickMode_Loop(void)
+{
+	const int widgetID = GUI_Widget_HandleEvents(pick_mode_widgets);
+
+	Audio_PlayMusicIfSilent(MUSIC_MAIN_MENU);
+
+	switch (widgetID) {
+		case SCANCODE_ESCAPE:
+			return MENU_MAIN_MENU;
+
+		case 0x8000 | 1:
+		case 0x8000 | 2:
+			ReplicaMode_Set(widgetID == (0x8000 | 2));
+			return MENU_PICK_HOUSE;
+
+		default:
+			break;
+	}
+
+	const bool redraw = MainMenu_IsDirty(pick_mode_widgets) || MainMenu_StarsMoved();
+
+	return (redraw ? MENU_REDRAW : 0) | MENU_PICK_MODE;
 }
 
 /*--------------------------------------------------------------*/
@@ -723,7 +949,7 @@ PickHouse_Loop(void)
 
 	switch (widgetID) {
 		case SCANCODE_ESCAPE:
-			return MENU_MAIN_MENU;
+			return MENU_PICK_MODE;
 
 		case 0x8000 | HOUSE_HARKONNEN:
 		case 0x8000 | HOUSE_ATREIDES:
@@ -1433,6 +1659,10 @@ Menu_Run(void)
 					MainMenu_Draw(main_menu_widgets);
 					break;
 
+				case MENU_PICK_MODE:
+					PickMode_Draw();
+					break;
+
 				case MENU_PICK_HOUSE:
 					PickHouse_Draw();
 					break;
@@ -1510,6 +1740,10 @@ Menu_Run(void)
 			case MENU_MAIN_MENU | MENU_BLINK_CONFIRM | MENU_FADE_OUT:
 				if (MainMenu_BlinkLoop(fade_start))
 					res &= ~MENU_BLINK_CONFIRM;
+				break;
+
+			case MENU_PICK_MODE:
+				res = PickMode_Loop();
 				break;
 
 			case MENU_PICK_HOUSE:

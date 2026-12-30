@@ -260,6 +260,16 @@ A5_UseTransform(enum ScreenDivID div)
 {
 	al_set_target_bitmap(s_transform[div]);
 	curr_transform = div;
+
+	/* The whole window, always in its own pixels.  The in-game options used to leave their
+	 * offset and scale behind here, and the clock was then drawn outside the window.
+	 */
+	if (div == SCREENDIV_MAIN) {
+		ALLEGRO_TRANSFORM identity;
+
+		al_identity_transform(&identity);
+		al_use_transform(&identity);
+	}
 }
 
 enum ScreenDivID

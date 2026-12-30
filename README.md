@@ -43,7 +43,15 @@ __Gameplay / AI__
 - Harvesters are no longer given for free with a refinery
 - Brutal AI is less spammy and not so brutal, and is discouraged from building endless refineries
 - Sandworms have less HP, move slower, prioritise harvesters when there are more than 3 on the map, and respawn elsewhere on the map when killed
-- Sandworms are nicer to AI opponents
+- Sandworms are nicer to AI opponents: they leave AI harvesters and units on area guard alone, and also any AI unit standing guard on ground you have not explored yet
+- No sandworms for the first two minutes of a mission: they wait under the sand, then come up where the mission put them
+- The sandworms a map starts with stay inactive under the sand until you explore the ground they are in (worms that arrive later in a mission are active at once)
+- Vehicles press tracks into the sand: faint ruts, clear in some places and hardly there in others, that slowly fill back in. Dunes they cross are pressed flat for a while
+- The smoke of damaged vehicles is different for each: its size, height, lean, curl and shade
+- New radio voices that act: ten soldiers, calm when picked and shouting when under fire, made with Qwen3-TTS (`scripts/make-radio-acted.py`). The Piper and Kokoro voices can still be picked in the options
+- New radio clicks and static, and a deep howling sandstorm wind, made with Stable Audio 3 Medium (`scripts/radio-static`)
+- Units don't talk all the time: picking units quickly only makes the first one speak, and at most six sound effects play at once, two of them the same (a much louder one replaces the quietest)
+- The concrete slab of six tiles takes a quarter longer to build than the one of four
 - When every sandworm is gone, one or two hunting worms come back at random after two to three minutes (never in the first three missions, and not when the worm threat is high, as worms then arrive up to one per harvester). Between meals, a worm now waits 10 seconds (`--test-worm-respawn` tests the respawn with a 10 second wait)
 - Sandworms are always on hunt, whatever the scenario says (the scenario's worms used to ambush, and the insatiable sandworms option made them area guard)
 - Sandworms move a little faster again (speed factor 7, up from 6), and carry straight on after a meal, with no rest or cooldown (it used to be almost three minutes), so they keep eating; they eat anything within a tile and a half (not only a unit exactly under them, which fast units like trikes and quads never allow a slow worm to be), and only hunt harvesters that are on the map and on sand (`--test-worm` runs an automated test and writes `worm_test.log`)
@@ -52,10 +60,12 @@ __Gameplay / AI__
 - AI harvesters go for the spice nearest to one of their refineries, and keep away from spice within 14 tiles of the player's base unless nothing else is left (`--test-spice` plays a few minutes of a mission and writes the choices to `spice_test.log`)
 - A human player can only have one palace: it disappears from the construction yard's build list while you have one (placed or being built), and comes back if it is destroyed. AI houses are not limited.
 - Replica hard mode (the old Brutal AI) is always on: the settings option is a ticked, locked checkbox
-- AI production is 10% faster than the player's, and AI units cost about 91% of the normal price (instead of 80%)
+- AI production is as fast as the player's, and AI units cost about 91% of the normal price (instead of 80%)
 - Sandworms that can't reach their target (no movement for 12 seconds while not next to it) give up on it for a minute and pick another
 - When a player attacks an AI harvester, the nearest guards (up to 4) escort it until it reaches a refinery or is picked up by a carryall, then attack the base of the attacker; their posts are refilled by the guard replacement above
 - AI houses hold their attack for the first 3 minutes of a mission: units they build stay home on area guard and attack teams wait, then everything is released together
+- AI houses gather their vehicles in attack groups that go round your defences and come at the base from the side or from behind. A group starts at three vehicles in the first missions and grows to seven in the last, with up to two more when your army is stronger than theirs; one that can't fill up leaves with fewer, but at least two
+- Gun turrets on tanks kick back when they fire
 - Harvester counter and worm threat level in the top bar, next to the credits; the harvester count turns red above 3, and the worm threat shows `None`, `Low`, or `High` when worms are hunting your harvesters because you have too many
 - Fixed the sandworm harvester count, which iterated with the wrong search state
 

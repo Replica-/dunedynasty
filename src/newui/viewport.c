@@ -28,6 +28,7 @@
 #include "../net/client.h"
 #include "../net/server.h"
 #include "../opendune.h"
+#include "../replicamode.h"
 #include "../pool/pool.h"
 #include "../pool/pool_house.h"
 #include "../pool/pool_structure.h"
@@ -46,6 +47,8 @@
 #include "../unit.h"
 #include "../tithe.h"
 #include "../sandworm_fx.h"
+#include "../tracks.h"
+#include "../video/pillar_a5.h"
 #include "../video/video_a5.h"
 #include "../video/video.h"
 
@@ -298,7 +301,7 @@ Viewport_Target(Unit *u, enum UnitActionType action, uint16 packed)
 
 	if (g_enable_sound_effects == SOUNDEFFECTS_SYNTH_ONLY) {
 		Audio_PlayEffect(EFFECT_SET_TARGET);
-	} else if (u->o.type != UNIT_SANDWORM && Audio_PlayRadioVoice(u->o.index, RADIO_ACKNOWLEDGE)) {
+	} else if (u->o.type != UNIT_SANDWORM && Unit_SayOrder(u)) {
 		/* A radio voice line was said. */
 	} else if (g_table_unitInfo[u->o.type].movementType == MOVEMENT_FOOT) {
 		Audio_PlaySample(g_table_actionInfo[action].soundID, 255, 0.0);
@@ -324,19 +327,18 @@ Viewport_Server_Place(House *h, Structure *s, uint16 packed)
 			h->palacePosition = s->o.position;
 
 		if (g_validateStrictIfZero == 0 && s->o.type == STRUCTURE_REFINERY) {
-			//Unit *u;
+			/* Replica: no free harvester. */
+			if (!g_replicaMode) {
+				g_validateStrictIfZero++;
+				Unit *u = Unit_CreateWrapper(houseID, UNIT_HARVESTER, Tools_Index_Encode(s->o.index, IT_STRUCTURE));
+				g_validateStrictIfZero--;
 
-			// Replica REMOVE THE FREE HARVESTERS
-			// g_validateStrictIfZero++;
-			// u = Unit_CreateWrapper(houseID, UNIT_HARVESTER, Tools_Index_Encode(s->o.index, IT_STRUCTURE));
-			// g_validateStrictIfZero--;
-/*
-			if (u == NULL) {
-				// h->harvestersIncoming++;
-			} else {
-				//u->originEncoded = Tools_Index_Encode(s->o.index, IT_STRUCTURE);
+				if (u == NULL) {
+					h->harvestersIncoming++;
+				} else {
+					u->originEncoded = Tools_Index_Encode(s->o.index, IT_STRUCTURE);
+				}
 			}
-				*/
 		}
 
 		Structure_Server_BuildObject(s, 0xFFFE);
@@ -1197,7 +1199,7 @@ Viewport_DrawTilesInRange(int x0, int y0,
 					Video_DrawIcon(groundID, tileHouse, left, top);
 				}
 
-				if (overlayID != 0)
+				if (overlayID != 0 && !Tracks_Replaces(overlayID))
 					Video_DrawIcon(overlayID, tileHouse, left, top);
 
 				/* Draw the transparent fog UNDER units, which doesn't
@@ -1697,6 +1699,16 @@ Viewport_DrawUnitTurret(const Unit *u, const UnitInfo *ui, int x, int y)
 			break;
 	}
 
+	/* Back from where it points, in whole pixels like the sprites. */
+	const float kick = 2.4f * Unit_TurretKick(u);
+
+	if (kick > 0.0f) {
+		const float a = orientation * (2.0f * 3.14159265f / 8);
+
+		x -= (int)floorf(kick * sinf(a) + 0.5f);
+		y += (int)floorf(kick * cosf(a) + 0.5f);
+	}
+
 	Shape_DrawRemap(shapeID, Unit_GetHouseID(u), x, y, 0, spriteFlags | 0xA000);
 }
 
@@ -2038,6 +2050,7 @@ Viewport_DrawInterface(enum HouseType houseID, int x, int blurx)
 
 	Video_DrawCPSSpecialScale(CPS_SIDEBAR_TOP, houseID, x, 0, scale);
 	Video_DrawCPSSpecialScale(CPS_SIDEBAR_BOTTOM, houseID, x, (sidebar->height - GFX_RadarHeaderHeight() - 85) * scale, scale);
+	PillarA5_Draw(houseID, sidebar->height, x, scale);
 }
 
 /* Viewport_RenderBrush:

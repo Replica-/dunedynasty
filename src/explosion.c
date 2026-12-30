@@ -956,26 +956,43 @@ Fx_DrawFireEx(int bx, int by, int64_t ticks, float smokeEnv, float flameEnv, uin
 
 	Fx_Wind(&wx, &wy, &storm);
 
+	/* No two smoke alike: each has its own size, height, lean, curl and shade, from
+	 * its seed, so it keeps them.  own[] is 0 to 1; they start at different times too.
+	 */
+	float own[8];
+
+	for (int i = 0; i < 8; i++)
+		own[i] = Fx_Rand(seed, 1000 + i, 21);
+
+	const float smokeNow = now * (0.85f + 0.35f * own[0]) + 5000.0f * own[1];
+	const float size = 0.70f + 0.60f * own[2];
+	const float lean = 0.45f + 1.10f * own[3];
+	const float sway = (own[4] - 0.5f) * 0.09f * (1.0f - storm);
+	const float curlSize = 0.55f + 0.95f * own[5];
+	const float curlTurn = 4.0f + 4.5f * own[6];
+	const float pale = 0.24f * own[7] - 0.05f;
+
 	/* Smoke: each puff is born at the fire and lives out its life on the trail. */
 	const int smokeNum = big ? 48 : 55;
 	/* In a storm the smoke still climbs at first, is caught by the wind and torn apart very fast. */
-	const float life = (big ? 150.0f : 190.0f) * (1.0f - 0.8f * storm);
-	const float rise = (big ? 0.20f : 0.24f) * (1.0f - 0.3f * storm);
+	const float life = (big ? 150.0f : 190.0f) * (0.75f + 0.5f * own[6]) * (1.0f - 0.8f * storm);
+	const float rise = (big ? 0.20f : 0.24f) * (0.85f + 0.35f * own[4]) * (1.0f - 0.3f * storm);
 	const float fadePow = 1.1f + 1.4f * storm;
 
 	for (int i = 0; i < smokeNum; i++) {
-		const float phase = fmodf(now / life + (float)i / smokeNum + Fx_Rand(seed, i, 1) * 0.05f, 1.0f);
+		const float phase = fmodf(smokeNow / life + (float)i / smokeNum + Fx_Rand(seed, i, 1) * 0.05f, 1.0f);
 		const float a = phase * life;
-		const float curl = sinf(phase * 6.0f + i * 1.9f) * (1.0f + phase * 5.0f) * (1.0f - 0.7f * storm);
+		const float curl = sinf(phase * curlTurn + i * 1.9f + 6.3f * own[1]) * (1.0f + phase * 5.0f) * curlSize * (1.0f - 0.7f * storm);
+		const float puff = size * (0.8f + 0.4f * Fx_Rand(seed, i, 22));
 		/* Higher up, the wind takes it more: straight up at the fire, then bent over downwind. */
 		const float bend = phase * phase;
 		const float drift = a * ((0.6f + 0.4f * phase) * (1.0f - storm) + (0.3f + 0.7f * bend) * storm);
 
 		Fx_Pixel(bx, by,
-				wx * drift + curl,
+				(wx * (lean + (1.0f - lean) * storm) + sway) * drift + curl,
 				2.0f - rise * a + wy * drift + curl * 0.3f,
-				3 + (int)(phase * (big ? 9.0f : 11.0f)),
-				Fx_SmokeColour(0.05f + 0.85f * phase * phase),
+				2 + (int)(puff * (1.0f + phase * (big ? 9.0f : 11.0f)) + 0.5f),
+				Fx_SmokeColour(0.05f + pale + 0.85f * phase * phase),
 				(big ? 0.85f : 0.92f) * smokeEnv * powf(1.0f - phase, fadePow) * Fx_Clamp01(phase * 9.0f));
 	}
 

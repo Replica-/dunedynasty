@@ -60,6 +60,7 @@ typedef struct Unit {
 	bool permanentFollow;
 	bool detonateAtTarget;
 	bool deviationDecremented;
+	bool awaitsDiscovery;                                   /*!< Replica: a sandworm of the map, inactive until a player explores the ground it is under. */
 	enum SquadID squadID;
 	enum SquadID aiSquad;
 } Unit;
@@ -182,7 +183,10 @@ extern void Unit_SetOrientation(Unit *unit, int8 orientation, bool rotateInstant
 extern void Unit_Select(Unit *unit);
 extern void Unit_NoteHit(const Unit *u);
 extern void Unit_NoteFired(const Unit *u);
+extern bool Unit_HasFiredWithin(const Unit *u, int ticks);
+extern float Unit_TurretKick(const Unit *u);   /* How far the turret is pushed back by its last shot, 1 to 0. */
 extern bool Unit_IsEngaged(const Unit *u);   /* Hit or firing a moment ago. */
+extern bool Unit_SayOrder(const Unit *u);
 extern bool Unit_Sandworm_CanReach(const Unit *worm, uint16 packed);   /* Over sand all the way, by some path. */
 extern Unit *Unit_CreateWrapper(uint8 houseID, enum UnitType type, uint16 location);
 extern uint16 Unit_FindTargetAround(uint16 packed);

@@ -6,6 +6,14 @@ Dune Dynasty fork (C, Allegro 5), built on Windows with MSYS2 UCRT64.
 
 Work and commit on `master` only.  Don't create or switch branches unless asked.
 
+## Replica mode
+
+Every improvement or change to the game (AI, rules, units, effects, sound and
+so on) belongs to replica mode only: put it behind `g_replicaMode`
+(`src/replicamode.h`), so that Original mode keeps playing like Dune II.
+Fixes of plain bugs, such as a crash or something drawn in the wrong place,
+and the cap on simultaneous sound effects apply to both.
+
 ## Building
 
 ```sh

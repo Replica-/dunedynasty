@@ -49,6 +49,9 @@ menubar_scale=1.00
 sidebar_scale=1.00
 viewport_scale=1.00
 hardware_cursor=1
+# hdr is only used on a Windows display in HDR mode.  One of:
+#     0: off, 1: normal, 2: bright, 3: brightest
+hdr=2
 
 [controls]
 auto_scroll=1
