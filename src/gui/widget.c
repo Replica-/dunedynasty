@@ -51,7 +51,7 @@ WidgetProperties g_widgetProperties[WINDOWID_MAX] = {
 	{ 2*8,  89, 36*8,  60,   0,   0,  0}, /* 14: save game frame */
 	{ 4*8, 110, 32*8,  12, 232, 235,  0}, /* 15: save game edit box */
 	{ 7*8,  36, 26*8, 126,   0,   0,  0}, /* 16: options menu */
-	{ 3*8,  36, 36*8, 148,   0,   0,  0}, /* 17: save/load game */
+	{ 2*8,  16, 36*8, 170,   0,   0,  0}, /* 17: save/load game */
 	{ 1*8,  72, 38*8,  52,   0,   0,  0}, /* 18: yes/no dialog */
 	{ 0*8,   0,  0*8,   0,   0,   0,  0}, /* 19: hall of fame */
 	{ 2*8,  24, 36*8, 152,  12,  12,  0}, /* 20 */

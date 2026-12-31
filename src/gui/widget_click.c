@@ -273,12 +273,10 @@ void GUI_Window_Create(WindowDesc *desc)
 		w->shortcut  = 0;
 		w->shortcut2 = 0;
 
-		if (desc != &g_savegameNameWindowDesc) {
-			if (desc->widgets[i].labelStringId != STR_NULL) {
-				w->shortcut = GUI_Widget_GetShortcut(*GUI_String_Get_ByIndex(desc->widgets[i].labelStringId));
-			} else {
-				w->shortcut = GUI_Widget_GetShortcut(*GUI_String_Get_ByIndex(desc->widgets[i].stringID));
-			}
+		if (desc->widgets[i].labelStringId != STR_NULL) {
+			w->shortcut = GUI_Widget_GetShortcut(*GUI_String_Get_ByIndex(desc->widgets[i].labelStringId));
+		} else {
+			w->shortcut = GUI_Widget_GetShortcut(*GUI_String_Get_ByIndex(desc->widgets[i].stringID));
 		}
 
 		w->shortcut2 = desc->widgets[i].shortcut2;

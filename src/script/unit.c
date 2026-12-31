@@ -12,6 +12,7 @@
 #include "script.h"
 
 #include "../ai.h"
+#include "../airwing.h"
 #include "../animation.h"
 #include "../audio/audio.h"
 #include "../config.h"
@@ -751,6 +752,7 @@ uint16 Script_Unit_Fire(ScriptEngine *script)
 			if (bullet == NULL) return 0;
 
 			bullet->originEncoded = Tools_Index_Encode(u->o.index, IT_UNIT);
+			Airwing_StormAim(u, bullet);
 
 			/* Play trooper missile sound. */
 			if ((u->o.type == UNIT_TROOPERS || u->o.type == UNIT_TROOPER) && (typeID == UNIT_MISSILE_TROOPER)) {

@@ -8,6 +8,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "autosave.h"
 
@@ -48,29 +49,37 @@ AutoSave_GetPath(char *buf, size_t len, int number)
 	File_MakeCompleteFilename(buf, len, SEARCHDIR_PERSONAL_DATA_DIR, filename, false);
 }
 
+void
+AutoSave_Describe(char *buf, size_t len)
+{
+	const int minutes = (int)((g_timerGame - g_tickScenarioStart) / (60 * 60));
+
+	if (g_campaign_selected == CAMPAIGNID_SKIRMISH) {
+		snprintf(buf, len, "Skirmish, %d min", minutes);
+	} else {
+		snprintf(buf, len, "%s %d, %d min", g_table_houseInfo[g_playerHouseID].name, g_campaignID + 1, minutes);
+	}
+}
+
 /* Written to a temporary file first, so that the older ones are only given up
  * for a complete new one.
  */
 static bool
 AutoSave_Save(bool start)
 {
-	const int minutes = (int)((g_timerGame - g_tickScenarioStart) / (60 * 60));
 	char desc[51];
-	char what[32];
+	char what[44];
 	char from[1024];
 	char to[1024];
 
-	if (g_campaign_selected == CAMPAIGNID_SKIRMISH) {
-		snprintf(what, sizeof(what), "skirmish");
-	} else {
-		snprintf(what, sizeof(what), "%s %d", g_table_houseInfo[g_playerHouseID].name, g_campaignID + 1);
-	}
-
+	AutoSave_Describe(what, sizeof(what));
 	if (start) {
-		snprintf(desc, sizeof(desc), "Auto: %s, start", what);
-	} else {
-		snprintf(desc, sizeof(desc), "Auto: %s, %d min", what, minutes);
+		char *comma = strrchr(what, ',');
+
+		if (comma != NULL)
+			snprintf(comma, sizeof(what) - (comma - what), ", start");
 	}
+	snprintf(desc, sizeof(desc), "Auto: %s", what);
 
 	if (!SaveFile(AUTOSAVE_TEMP, desc))
 		return false;

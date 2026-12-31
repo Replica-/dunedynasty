@@ -27,6 +27,7 @@
 #include "structure.h"
 #include "team.h"
 #include "unit.h"
+#include "video/video_a5.h"
 
 /**
  * Save a chunk of data.
@@ -65,6 +66,14 @@ static bool Save_Chunk(FILE *fp, const char *header, bool (*saveProc)(FILE *fp))
 	fseek(fp, 0, SEEK_END);
 
 	return true;
+}
+
+static unsigned char s_picture[SAVE_PICTURE_SIZE];
+
+static bool
+Save_Picture(FILE *fp)
+{
+	return fwrite(s_picture, sizeof(s_picture), 1, fp) == 1;
 }
 
 /**
@@ -126,6 +135,7 @@ Save_Main(FILE *fp, const char *description)
 	if (!Save_Chunk(fp, "DDU2", &Unit_Save2)) return false;
 	if (!Save_Chunk(fp, "DDAI", &BrutalAI_Save)) return false;
 	if (!Save_Chunk(fp, "DDRM", &ReplicaMode_Save)) return false;
+	if (VideoA5_GetSavePicture(s_picture) && !Save_Chunk(fp, "DDSP", &Save_Picture)) return false;
 
 	/* Write the total length of all data in the FORM chunk */
 	length = ftell(fp) - 8;

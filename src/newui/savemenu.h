@@ -3,9 +3,11 @@
 
 #include "types.h"
 
-extern char g_savegameDesc[5][51];
+#define SAVEMENU_TILES 6
 
-extern int SaveMenu_Savegame_Click(uint16 key);
+extern char g_savegameDesc[SAVEMENU_TILES][51];
+
+extern void SaveMenu_KeepPicture(void);     /* To be called while the game is played. */
 extern void SaveMenu_InitSaveLoad(bool save);
 extern int SaveMenu_SaveLoad_Click(bool save);
 

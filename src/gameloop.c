@@ -37,6 +37,7 @@
 #include "thumper.h"
 #include "newui/editbox.h"
 #include "newui/menubar.h"
+#include "newui/savemenu.h"
 #include "newui/viewport.h"
 #include "opendune.h"
 #include "pool/pool.h"
@@ -574,6 +575,7 @@ GameLoop_Loop(void)
 			GameLoop_ProcessGUITimer();
 		} else {
 			GameLoop_ProcessGameTimer();
+			SaveMenu_KeepPicture();
 			AutoSave_Tick();
 		}
 

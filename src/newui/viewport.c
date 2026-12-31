@@ -2147,7 +2147,7 @@ Viewport_DrawAirUnit(const Unit *u)
 		index += 3;
 
 	if (cargo != NULL)
-		Viewport_DrawCargo(u, cargo, x, y + 8);      /* Hung a little lower, or the carryall would hide it. */
+		Viewport_DrawCargo(u, cargo, x, y);
 
 	/* ENHANCEMENT -- Mimic the bug that caused carryall shadows to flicker. */
 	const int alpha = ((u->distanceToDestination & 0x1F) <= 0x1) ? 0x390 : 0x360;

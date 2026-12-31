@@ -1,9 +1,17 @@
-/* savemenu.c */
+/** @file src/newui/savemenu.c The saved games, to load one or to save over: tiles with a picture of each.
+ *
+ * Saved games name themselves: the house, the mission and how long it has been
+ * played.  The picture is in the file (chunk DDSP); games from before there
+ * were pictures have a tile without one.
+ */
 
 #include <assert.h>
 #include <allegro5/allegro.h>
 #include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "enum_string.h"
 #include "multichar.h"
 #include "../os/endian.h"
@@ -12,23 +20,39 @@
 
 #include "savemenu.h"
 
-#include "editbox.h"
 #include "scrollbar.h"
 #include "../audio/audio.h"
+#include "../autosave.h"
 #include "../file.h"
+#include "../gui/font.h"
 #include "../gui/gui.h"
 #include "../gui/widget.h"
 #include "../input/input.h"
 #include "../input/mouse.h"
 #include "../load.h"
+#include "../msglog.h"
+#include "../opendune.h"
 #include "../save.h"
 #include "../shape.h"
 #include "../string.h"
+#include "../timer/timer.h"
+#include "../video/prim.h"
+#include "../video/video_a5.h"
 
 static Widget *s_scrollbar;
 static int s_last_index;
 
-char g_savegameDesc[5][51];                                 /*!< Array of savegame descriptions for the SaveLoad window. */
+#define TILE_COLUMNS 3
+#define TILE_PICTURE_W 84.0f
+#define TILE_PICTURE_H 47.25f
+
+char g_savegameDesc[SAVEMENU_TILES][51];                    /*!< Array of savegame descriptions for the SaveLoad window. */
+
+static char s_tileDate[SAVEMENU_TILES][32];
+static char s_tileTime[SAVEMENU_TILES][16];                 /* How long it has been played. */
+static bool s_tileAuto[SAVEMENU_TILES];
+static bool s_tileNew[SAVEMENU_TILES];
+static int s_replaceEntry = -1;     /* Saving: the game that was clicked once, to be replaced on a second click. */
 
 static bool
 SaveMenu_IsValidFilename(const ALLEGRO_PATH *path, bool save)
@@ -138,25 +162,59 @@ SaveMenu_FindSavedGames(bool save, Widget *scrollbar)
 	if (save)
 		Scrollbar_Sort(scrollbar);
 
-	GUI_Widget_Scrollbar_Init(scrollbar, ws->scrollMax, 5, 0);
+	GUI_Widget_Scrollbar_Init(scrollbar, ws->scrollMax, SAVEMENU_TILES, 0);
+}
+
+/* "Atreides 5, 12 min" is too long for a tile: the time goes on the picture, and so does "Auto: ". */
+static void
+SaveMenu_SplitName(int tile)
+{
+	char *desc = g_savegameDesc[tile];
+	const size_t len = strlen(desc);
+	char *comma = strrchr(desc, ',');
+
+	if (strncmp(desc, "Auto: ", 6) == 0) {
+		s_tileAuto[tile] = true;
+		memmove(desc, desc + 6, len - 6 + 1);
+		comma = strrchr(desc, ',');
+	}
+
+	if (comma != NULL && comma != desc && comma[1] == ' ' && strlen(comma) < 14
+			&& (strcmp(comma, ", start") == 0 || (strlen(comma) > 6 && strcmp(comma + strlen(comma) - 4, " min") == 0))) {
+		snprintf(s_tileTime[tile], sizeof(s_tileTime[tile]), "%s", comma + 2);
+		*comma = '\0';
+	}
 }
 
 static void
 SaveMenu_FillSavegameDesc(bool save, Widget *scrollbar)
 {
 	WidgetScrollbar *ws = scrollbar->data;
+	unsigned char *pixels = malloc(SAVE_PICTURE_SIZE);
 
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < SAVEMENU_TILES; i++) {
 		const int entry = ws->scrollPosition + i;
 		char *desc = g_savegameDesc[i];
+
 		*desc = '\0';
+		s_tileDate[i][0] = '\0';
+		s_tileTime[i][0] = '\0';
+		s_tileAuto[i] = false;
+		s_tileNew[i] = false;
+		VideoA5_SetSaveTile(i, NULL);
 
 		ScrollbarItem *si = Scrollbar_GetItem(scrollbar, entry);
 		if (si == NULL)
 			continue;
 
 		if (save && entry == 0) {
-			strcpy(desc, String_Get_ByIndex(STR_EMPTY_SLOT_));
+			AutoSave_Describe(desc, sizeof(g_savegameDesc[i]));
+			snprintf(s_tileDate[i], sizeof(s_tileDate[i]), "New save");
+			SaveMenu_SplitName(i);
+			s_tileNew[i] = true;
+
+			if (pixels != NULL && VideoA5_GetSavePicture(pixels))
+				VideoA5_SetSaveTile(i, pixels);
 			continue;
 		}
 
@@ -165,13 +223,83 @@ SaveMenu_FillSavegameDesc(bool save, Widget *scrollbar)
 
 		uint8 fileId = ChunkFile_Open_Personal(filename);
 		ChunkFile_Read(fileId, HTOBE32(CC_NAME), desc, 50);
+		if (pixels != NULL && ChunkFile_Read(fileId, HTOBE32(CC_DDSP), pixels, SAVE_PICTURE_SIZE) == SAVE_PICTURE_SIZE)
+			VideoA5_SetSaveTile(i, pixels);
 		ChunkFile_Close(fileId);
+
+		/* It has to have a name, or there would be no tile. */
+		if (*desc == '\0')
+			snprintf(desc, sizeof(g_savegameDesc[i]), "%.50s", filename);
+
+		char path[1024];
+		File_MakeCompleteFilename(path, sizeof(path), SEARCHDIR_PERSONAL_DATA_DIR, filename, false);
+		ALLEGRO_FS_ENTRY *f = al_create_fs_entry(path);
+		if (f != NULL) {
+			const time_t mtime = al_get_fs_entry_mtime(f);
+			const struct tm *tm = localtime(&mtime);
+
+			if (tm != NULL)
+				strftime(s_tileDate[i], sizeof(s_tileDate[i]), "%d %b %H:%M", tm);
+			al_destroy_fs_entry(f);
+		}
+
+		SaveMenu_SplitName(i);
 	}
+
+	free(pixels);
+}
+
+/* As much of the text as fits. */
+static void
+SaveMenu_DrawCaption(const char *text, int x, int y, int width, uint8 colour)
+{
+	char line[51];
+
+	GUI_DrawText_Wrapper(NULL, 0, 0, 0, 0, 0x121);
+	snprintf(line, sizeof(line), "%s", text);
+
+	for (size_t len = strlen(line); len > 0 && Font_GetStringWidth(line) > width; len--)
+		line[len - 1] = '\0';
+
+	GUI_DrawText_Wrapper("%s", x + width / 2, y, colour, 0, 0x121, line);
+}
+
+static void
+SaveMenu_DrawTile(Widget *w)
+{
+	const int tile = w->index - 0x1E;
+	const int x = w->offsetX + g_widgetProperties[w->parentID].xBase;
+	const int y = w->offsetY + g_widgetProperties[w->parentID].yBase;
+	const bool hover = w->state.hover1 || w->state.hover2;
+	const WidgetScrollbar *ws = s_scrollbar->data;
+	const bool replace = (s_replaceEntry >= 0 && s_replaceEntry == ws->scrollPosition + tile);
+	const uint8 colour = (hover || replace) ? 231 : 232;
+
+	Prim_DrawBorder(x, y, w->width, w->height, 1, false, true, w->state.selected ? 0 : 1);
+
+	if (!VideoA5_DrawSaveTile(tile, x + 1, y + 1, TILE_PICTURE_W, TILE_PICTURE_H)) {
+		Prim_FillRect_i(x + 1, y + 1, x + 84, y + 47, 12);
+		SaveMenu_DrawCaption("No picture", x + 1, y + 20, 84, 232);
+	}
+
+	if (s_tileAuto[tile])
+		GUI_DrawText_Wrapper("Auto", x + 3, y + 3, 232, 0, 0x21);
+	if (s_tileTime[tile][0] != '\0')
+		GUI_DrawText_Wrapper("%s", x + 83, y + 40, 232, 0, 0x221, s_tileTime[tile]);
+
+	if (hover || replace)
+		Prim_Rect_i(x, y, x + w->width - 1, y + w->height - 1, 231);
+
+	SaveMenu_DrawCaption(g_savegameDesc[tile], x + 1, y + 49, 84, colour);
+	SaveMenu_DrawCaption(replace ? "Replace this?" : s_tileDate[tile], x + 1, y + 56, 84, colour);
 }
 
 static void
 SaveMenu_FreeScrollbar(void)
 {
+	for (int i = 0; i < SAVEMENU_TILES; i++)
+		VideoA5_SetSaveTile(i, NULL);
+
 	Widget *w = s_scrollbar;
 
 	while (w != NULL) {
@@ -189,47 +317,31 @@ SaveMenu_FreeScrollbar(void)
 	s_scrollbar = NULL;
 }
 
-/* return values:
- * -2: game was saved.
- * -1: cancel clicked.
- *  0: stay in save game loop.
- */
-int
-SaveMenu_Savegame_Click(uint16 key)
+/* The picture for a saved game has to be from before the menu came up. */
+void
+SaveMenu_KeepPicture(void)
 {
-	char *saveDesc = g_savegameDesc[key];
-	Widget *w = g_widgetLinkedListTail;
-	Widget *scrollbar = s_scrollbar;
-	int loc0A
-		= GUI_EditBox(saveDesc, sizeof(g_savegameDesc[0]),
-				g_widgetLinkedListTail, EDITBOX_WIDTH_LIMITED);
+	static int64_t s_next = 0;
+	const int64_t now = Timer_GetTicks();
 
-	if ((loc0A & 0x8000) == 0)
-		return 0;
+	if (g_gameOverlay != GAMEOVERLAY_NONE || (now < s_next && s_next - now <= 60))
+		return;
 
-	GUI_Widget_MakeNormal(GUI_Widget_Get_ByIndex(w, loc0A & 0x7FFF), false);
+	s_next = now + 60;
+	VideoA5_KeepSavePicture();
+}
 
-	switch (loc0A & 0x7FFF) {
-		case 0x1E:
-			if (*saveDesc == '\0')
-				break;
+/* A row at a time. */
+static void
+SaveMenu_Scroll(Widget *scrollbar, int rows)
+{
+	WidgetScrollbar *ws = scrollbar->data;
+	const int position = ws->scrollPosition + rows * TILE_COLUMNS;
 
-			const WidgetScrollbar *ws = scrollbar->data;
-			const int entry = ws->scrollPosition + key;
-			const ScrollbarItem *si = Scrollbar_GetItem(scrollbar, entry);
-			SaveFile(si->text, saveDesc);
-			SaveMenu_FreeScrollbar();
-			return -2;
+	if (position >= 0 && position < ws->scrollMax)
+		ws->scrollPosition = position;
 
-		case 0x1F:
-			SaveMenu_FreeScrollbar();
-			return -1;
-
-		default:
-			break;
-	}
-
-	return 0;
+	s_replaceEntry = -1;
 }
 
 static void
@@ -253,25 +365,27 @@ SaveMenu_UpdateArrows(Widget *scrollbar)
 	}
 }
 
-void
-SaveMenu_InitSaveLoad(bool save)
+/* The tiles are drawn here, and the arrows are only there when there is something to scroll. */
+static void
+SaveMenu_SetupWidgets(Widget *scrollbar)
 {
-	WindowDesc *desc = &g_saveLoadWindowDesc;
+	const WindowDesc *desc = &g_saveLoadWindowDesc;
 
-	s_scrollbar = Scrollbar_Allocate(NULL, 0, 0, 0, 0, false);
+	for (int i = 0; i < SAVEMENU_TILES; i++) {
+		Widget *w = &g_table_windowWidgets[i];
 
-	s_last_index = -1;
-	SaveMenu_FindSavedGames(save, s_scrollbar);
-	SaveMenu_FillSavegameDesc(save, s_scrollbar);
+		w->shortcut = 0;
+		w->drawParameterNormal.proc   = &SaveMenu_DrawTile;
+		w->drawParameterSelected.proc = &SaveMenu_DrawTile;
+		w->drawParameterDown.proc     = &SaveMenu_DrawTile;
+	}
 
-	desc->stringID = save ? STR_SELECT_A_POSITION_TO_SAVE_TO : STR_SELECT_A_SAVED_GAME_TO_LOAD;
-
-	GUI_Window_Create(desc);
-
-	WidgetScrollbar *ws = s_scrollbar->data;
-	if (ws->scrollMax >= 5 && desc->addArrows) {
+	WidgetScrollbar *ws = scrollbar->data;
+	if (ws->scrollMax > SAVEMENU_TILES && desc->addArrows) {
 		Widget *w = &g_table_windowWidgets[7];
 
+		w->offsetX = 11;
+		w->offsetY = 151;
 		w->drawParameterNormal.sprite   = SHAPE_SAVE_LOAD_SCROLL_UP;
 		w->drawParameterSelected.sprite = SHAPE_SAVE_LOAD_SCROLL_UP_PRESSED;
 		w->drawParameterDown.sprite     = SHAPE_SAVE_LOAD_SCROLL_UP_PRESSED;
@@ -285,6 +399,8 @@ SaveMenu_InitSaveLoad(bool save)
 
 		w = &g_table_windowWidgets[8];
 
+		w->offsetX = 39;
+		w->offsetY = 151;
 		w->drawParameterNormal.sprite   = SHAPE_SAVE_LOAD_SCROLL_DOWN;
 		w->drawParameterSelected.sprite = SHAPE_SAVE_LOAD_SCROLL_DOWN_PRESSED;
 		w->drawParameterDown.sprite     = SHAPE_SAVE_LOAD_SCROLL_DOWN_PRESSED;
@@ -297,15 +413,33 @@ SaveMenu_InitSaveLoad(bool save)
 		g_widgetLinkedListTail = GUI_Widget_Link(g_widgetLinkedListTail, w);
 	}
 
-	SaveMenu_UpdateArrows(s_scrollbar);
+	SaveMenu_UpdateArrows(scrollbar);
+}
+
+void
+SaveMenu_InitSaveLoad(bool save)
+{
+	WindowDesc *desc = &g_saveLoadWindowDesc;
+
+	s_scrollbar = Scrollbar_Allocate(NULL, 0, 0, 0, 0, false);
+
+	s_last_index = -1;
+	s_replaceEntry = -1;
+	SaveMenu_FindSavedGames(save, s_scrollbar);
+	SaveMenu_FillSavegameDesc(save, s_scrollbar);
+
+	desc->stringID = save ? STR_SELECT_A_POSITION_TO_SAVE_TO : STR_SELECT_A_SAVED_GAME_TO_LOAD;
+
+	GUI_Window_Create(desc);
+
+	SaveMenu_SetupWidgets(s_scrollbar);
 }
 
 /* return values:
  * -3: scroll button pressed.
- * -2: game was loaded.
+ * -2: game was loaded, or saved.
  * -1: cancel clicked.
  *  0: stay in save/load game loop.
- * 1+: begin save game entry.
  */
 int
 SaveMenu_SaveLoad_Click(bool save)
@@ -332,18 +466,14 @@ SaveMenu_SaveLoad_Click(bool save)
 		switch (key) {
 			case 0x25: /* Up */
 			case 0x26: /* Down */
-				if (key == 0x25) {
-					Scrollbar_ArrowUp_Click(scrollbar);
-				} else {
-					Scrollbar_ArrowDown_Click(scrollbar);
-				}
-
-				SaveMenu_UpdateArrows(scrollbar);
+				SaveMenu_Scroll(scrollbar, (key == 0x25) ? -1 : 1);
 				SaveMenu_FillSavegameDesc(save, scrollbar);
+				GUI_Window_Create(&g_saveLoadWindowDesc);
+				SaveMenu_SetupWidgets(scrollbar);
 				GUI_Widget_MakeNormal(w2, false);
 				return -3;
 
-			case 0x23: /* Cancel */
+			case 0x24: /* Cancel */
 				SaveMenu_FreeScrollbar();
 				return -1;
 
@@ -357,7 +487,27 @@ SaveMenu_SaveLoad_Click(bool save)
 					Audio_LoadSampleSet(g_table_houseInfo[g_playerHouseID].sampleSet);
 					return -2;
 				} else {
-					return key;
+					const WidgetScrollbar *ws = scrollbar->data;
+					const int tile = key - 0x1E;
+					const int entry = ws->scrollPosition + tile;
+					const ScrollbarItem *si = Scrollbar_GetItem(scrollbar, entry);
+					char desc[51];
+
+					GUI_Widget_MakeNormal(w2, false);
+					if (si == NULL)
+						return 0;
+
+					/* There is no name to type any more, so ask before an older game is lost. */
+					if (!s_tileNew[tile] && s_replaceEntry != entry) {
+						s_replaceEntry = entry;
+						return 0;
+					}
+
+					AutoSave_Describe(desc, sizeof(desc));
+					if (SaveFile(si->text, desc))
+						MsgLog_Add("Game saved.");
+					SaveMenu_FreeScrollbar();
+					return -2;
 				}
 		}
 	}

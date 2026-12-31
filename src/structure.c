@@ -216,11 +216,15 @@ void GameLoop_Structure(void)
 					}
 
 					if (!House_IsHuman(s->o.houseID)) {
-						/* The brutal AI builds as fast as the player. */
+						/* The brutal AI has no limit but its damage, like the player. */
 						if (!AI_IsBrutalAI(s->o.houseID) && buildSpeed > g_campaignID * 20 + 95) {
 							/* For AIs, we slow down building speed in all but the last campaign */
 							buildSpeed = g_campaignID * 20 + 95;
 						}
+
+						/* Replica: 10% slower still, at the same price.  Repairs are not building. */
+						if (g_replicaMode && s->o.type != STRUCTURE_REPAIR)
+							buildSpeed = max(1, buildSpeed * 9 / 10);
 					}
 
 					buildCost = oi->buildCredits * 256 / oi->buildTime;

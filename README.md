@@ -1,8 +1,10 @@
 # My Changes off the fork
 
+__Assets not included__: this project does not come with the _Dune II_ game data. You need your own copy of the original game's data files to play (see [the list of needed files](/static/general/data/FILELIST.TXT)).
+
 ## Screenshots
 
-__Day and night__: the clock runs through dawn, day, dusk and night, with shadows by day and headlights and fires lighting the dark.
+__Day and night__: the clock runs through dawn, day, dusk and night, with shadows by day, and headlights, tank turret beams and fires lighting the dark.
 
 ![Day and night cycle: dawn, day, dusk and night](/docs/screenshot-daynight-cycle.png)
 
@@ -60,13 +62,13 @@ __Gameplay / AI__
 - Empty AI harvesters go for a rich field near one of their refineries and near themselves, apart from each other; once they have begun to fill up they go on with the spice around them. They keep away from spice within 14 tiles of the player's base unless nothing else is left (`--test-spice` plays a few minutes of a mission and writes the choices to `spice_test.log`)
 - A human player can only have one palace: it disappears from the construction yard's build list while you have one (placed or being built), and comes back if it is destroyed. AI houses are not limited.
 - Replica hard mode (the old Brutal AI) is always on: the settings option is a ticked, locked checkbox
-- AI production is as fast as the player's, and costs the AI the same as the player (it used to pay 80%)
+- AI production is 10% slower than the player's, both buildings and units, and costs the AI the same as the player (it used to pay 80%)
 - Sandworms that can't reach their target (no movement for 12 seconds while not next to it) give up on it for a minute and pick another
 - When a player attacks an AI harvester, the nearest guards (up to 4) escort it until it reaches a refinery or is picked up by a carryall, then attack the base of the attacker; their posts are refilled by the guard replacement above
 - AI houses hold their attack for the first 3 minutes of a mission: units they build stay home on area guard and attack teams wait, then everything is released together
 - AI houses gather their vehicles in attack groups that go round your defences and come at the base from the side or from behind, though about two in five come more or less straight at it. A group starts at three vehicles in the first missions and grows to seven in the last, with up to two more when your army is stronger than theirs; one that can't fill up leaves with fewer, but at least two
 - From the fourth level on, a carryall brings you one extra unit a minute into the mission: the best one of the mission's first reinforcements (a tank at first, up to your house's special tank in the last mission)
-- A carryall shows the unit it carries, turning with it, and flies at half speed while it has a load. Each vehicle sent as reinforcement comes in a carryall of its own; only soldiers still share one, in a crate
+- A carryall shows the unit it carries, turning with it, and flies at 40% of its speed while it has a load. Each vehicle sent as reinforcement comes in a carryall of its own; only soldiers still share one, in a crate
 - The frigate that comes for the spice tax lands on a refinery to take it. While the refineries are busy, or you cannot pay, it hovers near by on its thrusters. It lines up above the pad, comes down where the harvesters park, facing as they do, and leaves straight on. Your units and turrets do not attack frigates
 - Frigates have stripes in the colour of who flies them: Sardaukar for the spice tax, Mercenary for starport orders
 - An enemy that is after your harvester is likely to turn on a unit of yours that hits it (75% for each hit)
@@ -79,6 +81,7 @@ __Gameplay / AI__
 - Sandworms no longer dive out of sight as soon as their prey reaches rock: they go for something else or wander about, and only look for other sand after a minute, never while you are watching
 - At night the marks on a refinery's landing pad glow in the colour of its house while they flash
 - The wind of a sandstorm turns gradually
+- Aircraft struggle in a sandstorm: carryalls are 30% slower, ornithopters half as fast, and the rockets of ornithopters go wide
 - The game is built with compiler optimisation, and the ground is painted a few tiles at a time: a spice bloom could freeze the game for a second
 - Gun turrets on tanks kick back when they fire
 - Harvester counter and worm threat level in the top bar, next to the credits; the harvester count turns red above 3, and the worm threat shows `None`, `Low`, or `High` when worms are hunting your harvesters because you have too many
@@ -506,6 +509,8 @@ Here is an explanation of all optional enhancements, that can be enabled in-game
   (Disabled by default.)
 
 ## Saved games
+
+The load and save screens show your games as tiles, six at a time, each with a picture of the battlefield, the house and mission, how long you had played and the date. Games name themselves. To save over an older game, click its tile twice. Games saved by an earlier version have no picture.
 
 Saved games are located in the `save` directory next to wherever `dunedynasty.cfg` resides (see [Configuration](#configuration)).
 

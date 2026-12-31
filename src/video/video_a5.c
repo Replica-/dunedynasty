@@ -262,6 +262,15 @@ static const char s_post_default_frag[] =
 	"}\n";
 
 static bool take_screenshot = false;
+
+/* The viewport as it was a moment ago, for the picture of a saved game: by the
+ * time the game is saved, the menu is in front.
+ */
+#define NUM_SAVE_TILES 6
+static bool s_keepPicture = false;
+static ALLEGRO_BITMAP *s_saveCopy = NULL;
+static ALLEGRO_BITMAP *s_savePicture = NULL;
+static ALLEGRO_BITMAP *s_saveTile[NUM_SAVE_TILES];
 static FadeInAux s_fadeInAux;
 
 /* VideoA5_GetNextXY:
@@ -803,6 +812,153 @@ VideoA5_CaptureScreenshot(void)
 	take_screenshot = true;
 }
 
+void
+VideoA5_KeepSavePicture(void)
+{
+	s_keepPicture = true;
+}
+
+static void
+VideoA5_CopySavePicture(void)
+{
+	const ScreenDiv *div = &g_screenDiv[SCREENDIV_VIEWPORT];
+	const float want = (float)SAVE_PICTURE_W / SAVE_PICTURE_H;
+	float w = div->scalex * div->width, h = div->scaley * div->height;
+	float x = div->x, y = div->y;
+
+	/* The middle of it, in the shape of the picture. */
+	if (w > h * want) {
+		x += (w - h * want) / 2.0f;
+		w = h * want;
+	} else {
+		y += (h - w / want) / 2.0f;
+		h = w / want;
+	}
+
+	if (s_savePicture == NULL) {
+		const int flags = al_get_new_bitmap_flags();
+
+		al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR);
+		s_savePicture = al_create_bitmap(SAVE_PICTURE_W, SAVE_PICTURE_H);
+		al_set_new_bitmap_flags(flags);
+
+		if (s_savePicture == NULL)
+			return;
+	}
+
+	/* The back buffer can only be copied at its own size: shrink the copy. */
+	ALLEGRO_BITMAP *backbuffer = al_get_backbuffer(display);
+	const int bw = al_get_bitmap_width(backbuffer);
+	const int bh = al_get_bitmap_height(backbuffer);
+
+	if (s_saveCopy != NULL && (al_get_bitmap_width(s_saveCopy) != bw || al_get_bitmap_height(s_saveCopy) != bh)) {
+		al_destroy_bitmap(s_saveCopy);
+		s_saveCopy = NULL;
+	}
+
+	if (s_saveCopy == NULL) {
+		const int flags = al_get_new_bitmap_flags();
+
+		al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_NO_PRESERVE_TEXTURE | ALLEGRO_MIN_LINEAR);
+		s_saveCopy = al_create_bitmap(bw, bh);
+		al_set_new_bitmap_flags(flags);
+
+		if (s_saveCopy == NULL)
+			return;
+	}
+
+	ALLEGRO_STATE state;
+
+	al_store_state(&state, ALLEGRO_STATE_TARGET_BITMAP | ALLEGRO_STATE_BLENDER);
+	al_set_target_bitmap(s_saveCopy);
+	al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_ZERO);
+	al_draw_bitmap(backbuffer, 0, 0, 0);
+	al_set_target_bitmap(s_savePicture);
+	al_draw_scaled_bitmap(s_saveCopy, x, y, w, h, 0, 0, SAVE_PICTURE_W, SAVE_PICTURE_H, 0);
+	al_restore_state(&state);
+}
+
+bool
+VideoA5_GetSavePicture(unsigned char *pixels)
+{
+	if (s_savePicture == NULL)
+		return false;
+
+	ALLEGRO_LOCKED_REGION *reg = al_lock_bitmap(s_savePicture, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_READONLY);
+
+	if (reg == NULL)
+		return false;
+
+	for (int y = 0; y < SAVE_PICTURE_H; y++) {
+		const unsigned char *row = (const unsigned char *)reg->data + reg->pitch * y;
+
+		for (int x = 0; x < SAVE_PICTURE_W; x++) {
+			const unsigned char *c = row + 4 * x;
+			const unsigned int v = ((c[0] >> 3) << 11) | ((c[1] >> 2) << 5) | (c[2] >> 3);
+
+			*pixels++ = v & 0xFF;
+			*pixels++ = v >> 8;
+		}
+	}
+
+	al_unlock_bitmap(s_savePicture);
+	return true;
+}
+
+void
+VideoA5_SetSaveTile(int tile, const unsigned char *pixels)
+{
+	al_destroy_bitmap(s_saveTile[tile]);
+	s_saveTile[tile] = NULL;
+
+	if (pixels == NULL)
+		return;
+
+	const int flags = al_get_new_bitmap_flags();
+
+	al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR);
+	ALLEGRO_BITMAP *bmp = al_create_bitmap(SAVE_PICTURE_W, SAVE_PICTURE_H);
+	al_set_new_bitmap_flags(flags);
+
+	if (bmp == NULL)
+		return;
+
+	ALLEGRO_LOCKED_REGION *reg = al_lock_bitmap(bmp, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_WRITEONLY);
+
+	if (reg == NULL) {
+		al_destroy_bitmap(bmp);
+		return;
+	}
+
+	for (int y = 0; y < SAVE_PICTURE_H; y++) {
+		unsigned char *row = (unsigned char *)reg->data + reg->pitch * y;
+
+		for (int x = 0; x < SAVE_PICTURE_W; x++) {
+			const unsigned int v = pixels[0] | (pixels[1] << 8);
+			unsigned char *c = row + 4 * x;
+
+			c[0] = ((v >> 11) & 0x1F) * 255 / 31;
+			c[1] = ((v >> 5) & 0x3F) * 255 / 63;
+			c[2] = (v & 0x1F) * 255 / 31;
+			c[3] = 0xFF;
+			pixels += 2;
+		}
+	}
+
+	al_unlock_bitmap(bmp);
+	s_saveTile[tile] = bmp;
+}
+
+bool
+VideoA5_DrawSaveTile(int tile, float x, float y, float w, float h)
+{
+	if (s_saveTile[tile] == NULL)
+		return false;
+
+	al_draw_scaled_bitmap(s_saveTile[tile], 0, 0, SAVE_PICTURE_W, SAVE_PICTURE_H, x, y, w, h, 0);
+	return true;
+}
+
 static void
 VideoA5_CopyBitmap(int src_stride, const unsigned char *raw, ALLEGRO_BITMAP *dest, enum BitmapCopyMode mode)
 {
@@ -887,6 +1043,11 @@ VideoA5_CreateWhiteMaskIndexed(unsigned char *buf,
 void
 VideoA5_Tick(void)
 {
+	if (s_keepPicture) {
+		s_keepPicture = false;
+		VideoA5_CopySavePicture();
+	}
+
 	if (take_screenshot) {
 		struct tm *tm;
 		time_t timep;

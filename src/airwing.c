@@ -54,7 +54,10 @@
 #define PATROL_SPEED 90             /* Of 255: slow, so it is not a distraction. */
 #define MAX_AIR 16                  /* Air units have the low unit indices. */
 
-#define STORM_SLOW 0.55f            /* In a full sandstorm ornithopters fly at under half speed... */
+#define STORM_SLOW 0.5f             /* In a full sandstorm ornithopters fly at half speed... */
+#define STORM_SLOW_CARRYALL 0.3f    /* ... carryalls not quite as slowly... */
+#define LOADED_SPEED 0.4f           /* (with a load they are slow at any time) */
+#define STORM_SCATTER 24            /* ... the rockets land up to this far off (16 to a tile)... */
 #define STORM_BLIND 0.3f            /* ... and once it is this strong, they see only... */
 #define STORM_SIGHT 3               /* ... this many tiles around them. */
 
@@ -221,46 +224,63 @@ Airwing_OverrideTarget(const Unit *unit, uint16 *encoded)
 	return false;
 }
 
-/* How fast an ornithopter may fly in the sandstorm there is now, of 255. */
-static uint16
-Airwing_StormSpeed(void)
+static Unit *Airwing_AirTarget(const Unit *bullet);
+
+/* How fast an aircraft flies, of its usual speed: a carryall with a load is slow, and in a
+ * sandstorm carryalls and ornithopters are too.
+ */
+float
+Airwing_SpeedScale(const Unit *unit)
 {
-	return (uint16)(255.0f * (1.0f - STORM_SLOW * Sandstorm_GetStrength()));
+	const float k = Sandstorm_GetStrength();
+
+	if (!g_replicaMode)
+		return 1.0f;
+
+	if (unit->o.type == UNIT_ORNITHOPTER)
+		return 1.0f - STORM_SLOW * k;
+
+	if (unit->o.type == UNIT_CARRYALL)
+		return ((unit->o.linkedID != 0xFF) ? LOADED_SPEED : 1.0f) * (1.0f - STORM_SLOW_CARRYALL * k);
+
+	return 1.0f;
+}
+
+/* In a sandstorm the rockets of an ornithopter go wide, and do not steer after aircraft. */
+void
+Airwing_StormAim(const Unit *unit, Unit *bullet)
+{
+	const float k = Sandstorm_GetStrength();
+
+	if (!g_replicaMode || unit->o.type != UNIT_ORNITHOPTER || k <= 0.0f)
+		return;
+
+	bullet->currentDestination = Tile_MoveByRandom(bullet->currentDestination, (uint16)(STORM_SCATTER * k), false);
+	Unit_SetOrientation(bullet, Tile_GetDirection(bullet->o.position, bullet->currentDestination), true, 0);
+
+	if (Airwing_AirTarget(bullet) != NULL)
+		bullet->targetAttack = Tools_Index_Encode(Tile_PackTile(bullet->currentDestination), IT_TILE);
 }
 
 bool
 Airwing_LimitSpeed(const Unit *unit, uint16 *speed)
 {
-	bool limited = false;
-
-	/* Sandstorms slow ornithopters down. */
-	if (unit->o.type == UNIT_ORNITHOPTER && *speed > Airwing_StormSpeed()) {
-		*speed = Airwing_StormSpeed();
-		limited = true;
-	}
-
 	const Patrol *p = Airwing_GetPatrol(unit);
 
 	/* Slow while it circles; at full speed when it goes for something. */
 	if (p == NULL || unit->targetAttack != 0)
-		return limited;
+		return false;
 
 	if (*speed > PATROL_SPEED)
 		*speed = PATROL_SPEED;
 	return true;
 }
 
-/* In a sandstorm an ornithopter is slow, and loses sight of a target that is not close. */
+/* In a sandstorm an ornithopter loses sight of a target that is not close. */
 static void
 Airwing_StormTick(Unit *u)
 {
 	const float k = Sandstorm_GetStrength();
-
-	if (k <= 0.0f)
-		return;
-
-	if (u->movingSpeed > Airwing_StormSpeed())
-		Unit_SetSpeed(u, Airwing_StormSpeed());
 
 	if (k <= STORM_BLIND || u->targetAttack == 0 || !Tools_Index_IsValid(u->targetAttack))
 		return;
@@ -272,6 +292,25 @@ Airwing_StormTick(Unit *u)
 	if (Tile_GetDistance(u->o.position, Tools_Index_GetTile(u->targetAttack)) > (STORM_SIGHT + 1) * 256) {
 		u->targetAttack = 0;
 		u->targetMove = 0;
+	}
+}
+
+/* The aircraft in flight slow down as a sandstorm comes up, and speed up as it passes. */
+static void
+Airwing_StormSpeeds(void)
+{
+	static float s_applied = 0.0f;
+	const float k = Sandstorm_GetStrength();
+	PoolFindStruct find;
+
+	if (k == s_applied || (k > 0.0f && k < 1.0f && fabsf(k - s_applied) < 0.05f))
+		return;
+
+	s_applied = k;
+
+	for (Unit *u = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_INVALID); u != NULL; u = Unit_FindNext(&find)) {
+		if ((u->o.type == UNIT_CARRYALL || u->o.type == UNIT_ORNITHOPTER) && u->movingSpeed != 0)
+			Unit_SetSpeed(u, u->movingSpeed);
 	}
 }
 
@@ -567,6 +606,7 @@ Airwing_Tick(void)
 	Airwing_HuntTick();
 	Airwing_AirDefence();
 	Airwing_Fuses();
+	Airwing_StormSpeeds();
 
 	PoolFindStruct find;
 

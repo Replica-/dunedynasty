@@ -28,6 +28,15 @@ extern bool VideoA5_Init(void);
 extern void VideoA5_Uninit(void);
 extern void VideoA5_ToggleFullscreen(void);
 extern void VideoA5_CaptureScreenshot(void);
+
+/* The pictures of saved games: SAVE_PICTURE_W x SAVE_PICTURE_H pixels, 5-6-5 bits, low byte first. */
+#define SAVE_PICTURE_W 480
+#define SAVE_PICTURE_H 270
+#define SAVE_PICTURE_SIZE (SAVE_PICTURE_W * SAVE_PICTURE_H * 2)
+extern void VideoA5_KeepSavePicture(void);     /* Remember what the viewport shows in this frame. */
+extern bool VideoA5_GetSavePicture(unsigned char *pixels);
+extern void VideoA5_SetSaveTile(int tile, const unsigned char *pixels);     /* NULL: no picture. */
+extern bool VideoA5_DrawSaveTile(int tile, float x, float y, float w, float h);
 extern void VideoA5_Tick(void);
 
 extern void VideoA5_InitSprites(void);

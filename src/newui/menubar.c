@@ -61,7 +61,6 @@ static enum {
 static int64_t radar_animation_timer;
 static char s_modal_message_buf[768];
 static enum ShapeID s_modal_message_shapeID;
-static int s_save_entry;
 
 void
 MenuBar_DrawCredits(int credits_new, int credits_old, int offset, int x0)
@@ -1300,32 +1299,13 @@ MenuBar_TickOptions(void)
 static void
 MenuBar_TickSaveLoadGame(enum GameOverlay overlay)
 {
-	if (overlay == GAMEOVERLAY_SAVE_ENTRY) {
-		const int ret = SaveMenu_Savegame_Click(s_save_entry);
+	const int ret = SaveMenu_SaveLoad_Click(overlay == GAMEOVERLAY_SAVE_GAME);
 
-		if (ret == -1) {
-			g_gameOverlay = GAMEOVERLAY_OPTIONS;
-			GUI_Window_Create(&g_optionsWindowDesc);
-		} else if (ret == -2) {
-			g_gameOverlay = GAMEOVERLAY_NONE;
-		}
-	} else {
-		const bool save = (overlay == GAMEOVERLAY_SAVE_GAME);
-		const int ret = SaveMenu_SaveLoad_Click(save);
-
-		if (ret == -1) {
-			g_gameOverlay = GAMEOVERLAY_OPTIONS;
-			GUI_Window_Create(&g_optionsWindowDesc);
-		} else if (ret == -2) {
-			g_gameOverlay = GAMEOVERLAY_NONE;
-		} else if (ret > 0) {
-			g_gameOverlay = GAMEOVERLAY_SAVE_ENTRY;
-			GUI_Window_Create(&g_savegameNameWindowDesc);
-			s_save_entry = ret - 0x1E;
-
-			char *saveDesc = g_savegameDesc[s_save_entry];
-			if (*saveDesc == '[') *saveDesc = '\0';
-		}
+	if (ret == -1) {
+		g_gameOverlay = GAMEOVERLAY_OPTIONS;
+		GUI_Window_Create(&g_optionsWindowDesc);
+	} else if (ret == -2) {
+		g_gameOverlay = GAMEOVERLAY_NONE;
 	}
 }
 
@@ -1824,7 +1804,6 @@ MenuBar_TickOptionsOverlay(void)
 
 		case GAMEOVERLAY_LOAD_GAME:
 		case GAMEOVERLAY_SAVE_GAME:
-		case GAMEOVERLAY_SAVE_ENTRY:
 			MenuBar_TickSaveLoadGame(g_gameOverlay);
 			break;
 
@@ -1868,11 +1847,6 @@ MenuBar_DrawOptionsOverlay(void)
 		case GAMEOVERLAY_LOAD_GAME:
 		case GAMEOVERLAY_SAVE_GAME:
 			GUI_Widget_DrawWindow(&g_saveLoadWindowDesc);
-			break;
-
-		case GAMEOVERLAY_SAVE_ENTRY:
-			GUI_Widget_DrawWindow(&g_savegameNameWindowDesc);
-			GUI_Widget_Savegame_Draw(s_save_entry);
 			break;
 
 		case GAMEOVERLAY_GAME_CONTROLS:

@@ -3960,10 +3960,6 @@ void Unit_SetSpeed(Unit *unit, uint16 speed)
 		if (g_replicaMode && unit->o.type == UNIT_FRIGATE)
 			factor = factor * 3 / 4;
 
-		/* Replica: a carryall with a load is half as fast. */
-		if (g_replicaMode && unit->o.type == UNIT_CARRYALL && unit->o.linkedID != 0xFF)
-			factor /= 2;
-
 		speed = factor * speed / 256;
 	}
 	speed = Tools_AdjustToGameSpeed(speed, 1, 255, false);
@@ -3980,6 +3976,9 @@ void Unit_SetSpeed(Unit *unit, uint16 speed)
 	} else {
 		speed = 16;
 	}
+
+	/* Replica: loaded carryalls, and aircraft in a sandstorm, are slower. */
+	speed = max(1, (uint16)(speed * Airwing_SpeedScale(unit) + 0.5f));
 
 	unit->speed = speed & 0xFF;
 	unit->speedPerTick = speedPerTick & 0xFF;

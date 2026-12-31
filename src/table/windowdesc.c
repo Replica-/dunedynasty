@@ -218,142 +218,70 @@ WindowDesc g_saveLoadWindowDesc = {
 	/* index       */ 17,
 	/* stringID    */ STR_SELECT_A_SAVED_GAME_TO_LOAD,
 	/* addArrows   */ true,
-	/* widgetCount */ 6,
+	/* widgetCount */ 7,
 	{ /* widgets */
-		{ /* 0 */
-		/* stringID      */ -1, /* First savegame name. */
-		/* offsetX       */ 16,
-		/* offsetY       */ 39,
-		/* width         */ 256,
-		/* height        */ 15,
+		{ /* 0: a tile, drawn by newui/savemenu.c. */
+		/* stringID      */ -1,
+		/* offsetX       */ 11,
+		/* offsetY       */ 18,
+		/* width         */ 86,
+		/* height        */ 64,
 		/* labelStringID */ STR_NULL,
 		/* shortcut2     */ 0,
 		},
-		{ /* 1 */
-		/* stringID      */ -2, /* Second savegame name. */
-		/* offsetX       */ 16,
-		/* offsetY       */ 56,
-		/* width         */ 256,
-		/* height        */ 15,
+		{ /* 1: a tile, drawn by newui/savemenu.c. */
+		/* stringID      */ -2,
+		/* offsetX       */ 101,
+		/* offsetY       */ 18,
+		/* width         */ 86,
+		/* height        */ 64,
 		/* labelStringID */ STR_NULL,
 		/* shortcut2     */ 0,
 		},
-		{ /* 2 */
-		/* stringID      */ -3, /* Third savegame name. */
-		/* offsetX       */ 16,
-		/* offsetY       */ 73,
-		/* width         */ 256,
-		/* height        */ 15,
+		{ /* 2: a tile, drawn by newui/savemenu.c. */
+		/* stringID      */ -3,
+		/* offsetX       */ 191,
+		/* offsetY       */ 18,
+		/* width         */ 86,
+		/* height        */ 64,
 		/* labelStringID */ STR_NULL,
 		/* shortcut2     */ 0,
 		},
-		{ /* 3 */
-		/* stringID      */ -4, /* Fourth savegame name. */
-		/* offsetX       */ 16,
-		/* offsetY       */ 90,
-		/* width         */ 256,
-		/* height        */ 15,
+		{ /* 3: a tile, drawn by newui/savemenu.c. */
+		/* stringID      */ -4,
+		/* offsetX       */ 11,
+		/* offsetY       */ 84,
+		/* width         */ 86,
+		/* height        */ 64,
 		/* labelStringID */ STR_NULL,
 		/* shortcut2     */ 0,
 		},
-		{ /* 4 */
-		/* stringID      */ -5, /* Fifth savegame name. */
-		/* offsetX       */ 16,
-		/* offsetY       */ 107,
-		/* width         */ 256,
-		/* height        */ 15,
+		{ /* 4: a tile, drawn by newui/savemenu.c. */
+		/* stringID      */ -5,
+		/* offsetX       */ 101,
+		/* offsetY       */ 84,
+		/* width         */ 86,
+		/* height        */ 64,
 		/* labelStringID */ STR_NULL,
 		/* shortcut2     */ 0,
 		},
-		{ /* 5 */
+		{ /* 5: a tile, drawn by newui/savemenu.c. */
+		/* stringID      */ -6,
+		/* offsetX       */ 191,
+		/* offsetY       */ 84,
+		/* width         */ 86,
+		/* height        */ 64,
+		/* labelStringID */ STR_NULL,
+		/* shortcut2     */ 0,
+		},
+		{ /* 6 */
 		/* stringID      */ STR_CANCEL,
-		/* offsetX       */ 176,
-		/* offsetY       */ 126,
+		/* offsetX       */ 181,
+		/* offsetY       */ 151,
 		/* width         */ 96,
 		/* height        */ 15,
 		/* labelStringID */ STR_NULL,
 		/* shortcut2     */ SCANCODE_ESCAPE,
-		},
-		{ /* 6 */
-		/* stringID      */ STR_NULL,
-		/* offsetX       */ 0,
-		/* offsetY       */ 0,
-		/* width         */ 0,
-		/* height        */ 0,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ 0,
-		}
-	}
-};
-
-WindowDesc g_savegameNameWindowDesc = {
-	/* index       */ 14,
-	/* stringID    */ STR_ENTER_A_DESCRIPTION_OF_YOUR_SAVED_GAME,
-	/* addArrows   */ false,
-	/* widgetCount */ 2,
-	{ /* widgets */
-		{ /* 0 */
-		/* stringID      */ STR_SAVE,
-		/* offsetX       */ 8,
-		/* offsetY       */ 38,
-		/* width         */ 72,
-		/* height        */ 15,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ SCANCODE_ENTER,
-		},
-		{ /* 1 */
-		/* stringID      */ STR_CANCEL,
-		/* offsetX       */ 208,
-		/* offsetY       */ 38,
-		/* width         */ 72,
-		/* height        */ 15,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ SCANCODE_ESCAPE,
-		},
-		{ /* 2 */
-		/* stringID      */ STR_NULL,
-		/* offsetX       */ 0,
-		/* offsetY       */ 0,
-		/* width         */ 0,
-		/* height        */ 0,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ 0,
-		},
-		{ /* 3 */
-		/* stringID      */ STR_NULL,
-		/* offsetX       */ 0,
-		/* offsetY       */ 0,
-		/* width         */ 0,
-		/* height        */ 0,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ 0,
-		},
-		{ /* 4 */
-		/* stringID      */ STR_NULL,
-		/* offsetX       */ 0,
-		/* offsetY       */ 0,
-		/* width         */ 0,
-		/* height        */ 0,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ 0,
-		},
-		{ /* 5 */
-		/* stringID      */ STR_NULL,
-		/* offsetX       */ 0,
-		/* offsetY       */ 0,
-		/* width         */ 0,
-		/* height        */ 0,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ 0,
-		},
-		{ /* 6 */
-		/* stringID      */ STR_NULL,
-		/* offsetX       */ 0,
-		/* offsetY       */ 0,
-		/* width         */ 0,
-		/* height        */ 0,
-		/* labelStringID */ STR_NULL,
-		/* shortcut2     */ 0,
 		}
 	}
 };

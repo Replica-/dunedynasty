@@ -121,6 +121,7 @@ static bool Load_Main(FILE *fp)
 
 		switch (BETOH32(header)) {
 			case CC_NAME: break; /* 'NAME' chunk is of no interest to us */
+			case CC_DDSP: break; /* The picture is for the list of saved games. */
 			case CC_INFO: break; /* 'INFO' chunk is already read */
 			case CC_MAP : if (!Map_Load      (fp, length)) return false; load_map  = true; Map_Load2Fallback(); break;
 			case CC_PLYR: if (!House_Load    (fp, length)) return false; load_plyr = true; break;

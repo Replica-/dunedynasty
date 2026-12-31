@@ -21,6 +21,8 @@ extern void Airwing_OrderGiven(const struct Unit *u);  /* The player gave it an 
  * False when the unit is not on patrol and the game should do as it always does.
  */
 extern bool Airwing_OverrideTarget(const struct Unit *unit, uint16_t *encoded);
+extern float Airwing_SpeedScale(const struct Unit *unit);
+extern void Airwing_StormAim(const struct Unit *unit, struct Unit *bullet);
 extern bool Airwing_LimitSpeed(const struct Unit *unit, uint16_t *speed);
 
 /* Patrol takes a place on the map, for an ornithopter: the area to patrol. */

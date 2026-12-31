@@ -160,7 +160,6 @@ extern WindowDesc g_optionsWindowDesc;
 extern WindowDesc g_gameControlWindowDesc;
 extern WindowDesc g_yesNoWindowDesc;
 extern WindowDesc g_saveLoadWindowDesc;
-extern WindowDesc g_savegameNameWindowDesc;
 
 extern uint8 g_paletteActive[3 * 256];
 extern uint8 g_palette1[3 * 256];
@@ -233,6 +232,5 @@ extern void GUI_Widget_ActionPanel_Draw(bool forceDraw);
 extern void GUI_Widget_DrawBorder(uint16 widgetIndex, uint16 borderType, bool pressed);
 extern void GUI_Widget_DrawWindow(const WindowDesc *desc);
 extern void GUI_Widget_DrawAll(Widget *w);
-extern void GUI_Widget_Savegame_Draw(uint16 key);
 
 #endif /* GUI_WIDGET_H */
