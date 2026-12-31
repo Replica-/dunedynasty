@@ -4920,6 +4920,20 @@ Unit_IsOffLimits(enum HouseType houseID, const Unit *target)
 	return g_replicaMode && target != NULL && target->o.type == UNIT_FRIGATE && House_IsHuman(houseID);
 }
 
+/* The furthest any unit but the raider trike sees: it sees further than all of them. */
+static uint16
+Unit_GetLongestSight(void)
+{
+	uint16 longest = 0;
+
+	for (enum UnitType i = UNIT_CARRYALL; i < UNIT_MAX; i++) {
+		if (i != UNIT_RAIDER_TRIKE && g_table_unitInfo[i].o.fogUncoverRadius > longest)
+			longest = g_table_unitInfo[i].o.fogUncoverRadius;
+	}
+
+	return longest;
+}
+
 /* How far a unit sees, in tiles.  Replica: the scouts (quads and trikes) see a fifth further
  * than a tank.
  */
@@ -4927,6 +4941,9 @@ uint16
 Unit_GetSight(enum UnitType unitType)
 {
 	const uint16 tank = g_table_unitInfo[UNIT_TANK].o.fogUncoverRadius;
+
+	if (g_replicaMode && unitType == UNIT_RAIDER_TRIKE)
+		return Unit_GetLongestSight() + 1;
 
 	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_RAIDER_TRIKE || unitType == UNIT_QUAD))
 		return (tank * 12 + 5) / 10;
@@ -4940,10 +4957,12 @@ Unit_GetFogUncoverRadius(enum UnitType unitType, uint16 fogUncoverRadius)
 	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_RAIDER_TRIKE || unitType == UNIT_QUAD)) {
 		/* Tile_RefreshFogInRadius rounds to whole tiles: at night that must not lose the difference. */
 		const float scale = DayNight_VisionScale();
-		const int tank = (int)(g_table_unitInfo[UNIT_TANK].o.fogUncoverRadius * scale + 0.5f);
+		const uint16 other = (unitType == UNIT_RAIDER_TRIKE)
+			? Unit_GetLongestSight() : g_table_unitInfo[UNIT_TANK].o.fogUncoverRadius;
+		const int least = (int)(other * scale + 0.5f);
 		uint16 radius = Unit_GetSight(unitType);
 
-		while ((int)(radius * scale + 0.5f) <= tank)
+		while ((int)(radius * scale + 0.5f) <= least)
 			radius++;
 
 		return radius;

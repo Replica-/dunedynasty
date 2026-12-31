@@ -72,7 +72,8 @@ __Gameplay / AI__
 - An enemy that is after your harvester is likely to turn on a unit of yours that hits it (75% for each hit)
 - Units cast shadows in the shape of their sprites (or 3D models), which move with the sun
 - Tank turrets turn smoothly with the sprites too
-- Quads and trikes see about 20% further than a tank
+- At night a tank has a narrow beam from its turret and two headlights on its hull
+- Quads and trikes see about 20% further than a tank, and raider trikes further than any other unit
 - A harvester costs you 100 credits more than it costs the computer
 - Wear from the sand stops at half of a unit's hitpoints, and units no longer talk as if they were under attack because of it
 - Sandworms no longer dive out of sight as soon as their prey reaches rock: they go for something else or wander about, and only look for other sand after a minute, never while you are watching

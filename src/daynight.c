@@ -33,6 +33,7 @@
 #include "relief.h"
 #include "sandstorm.h"
 #include "sprites.h"
+#include "shape.h"
 #include "structure.h"
 #include "table/widgetinfo.h"
 #include "terrain.h"
@@ -360,6 +361,8 @@ DayNight_DrawShadows(void)
 
 enum LightKind {
 	LIGHT_HEADLIGHT,
+	LIGHT_TURRET,
+	LIGHT_HULL,
 	LIGHT_FOOT,
 	LIGHT_FLYER,
 	LIGHT_BUILDING,
@@ -472,6 +475,28 @@ DN_AddSquadLights(const Unit *u, int x, int y, float facing)
 	DN_AddLight(x + right[0], y + right[1], sinf(b), -cosf(b), 0, LIGHT_FOOT);
 }
 
+/* A tank with a turret of its own: a narrow beam where the gun points, and two headlights at the
+ * front of the hull.
+ */
+static void
+DN_AddTankLights(const Unit *u, int x, int y)
+{
+	const float gun = (uint8)Shape_SmoothOrientation(&u->orientation[1]) * 2.0f * PI_F / 256.0f;
+	const float hull = (uint8)Shape_SmoothOrientation(&u->orientation[0]) * 2.0f * PI_F / 256.0f;
+	const int dome = (u->o.type == UNIT_SIEGE_TANK) ? 4 : 2;
+
+	for (int side = -1; side <= 1; side += 2) {
+		/* Pointing a little outwards. */
+		const float a = hull + 0.07f * side;
+		const float hx = 5.0f * sinf(hull) + 4.5f * side * cosf(hull);
+		const float hy = -5.0f * cosf(hull) + 4.5f * side * sinf(hull);
+
+		DN_AddLight(x + (int)floorf(hx + 0.5f), y + (int)floorf(hy + 0.5f), sinf(a), -cosf(a), 0, LIGHT_HULL);
+	}
+
+	DN_AddLight(x, y - dome, sinf(gun), -cosf(gun), 0, LIGHT_TURRET);
+}
+
 static void
 DN_GatherLights(void)
 {
@@ -510,9 +535,11 @@ DN_GatherLights(void)
 				if (s_numLights > 0 && s_lights[s_numLights - 1].kind == LIGHT_FLYER)
 					s_lights[s_numLights - 1].strength = thrust;
 			}
+		} else if (ui->o.flags.hasTurret) {
+			DN_AddTankLights(u, x, y);
 		} else {
-			/* Facing: 0 is up, and it turns clockwise.  Vehicles with a turret shine where it points. */
-			const float a = (float)(uint8)u->orientation[ui->o.flags.hasTurret ? 1 : 0].current * 2.0f * PI_F / 256.0f;
+			/* Facing: 0 is up, and it turns clockwise. */
+			const float a = (float)(uint8)u->orientation[0].current * 2.0f * PI_F / 256.0f;
 
 			DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_HEADLIGHT);
 		}
@@ -656,6 +683,17 @@ DN_PaintLight(const Light *l, float darkness)
 			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 6.0f, 31.0f * R - 5.0f, 0.42f, 0.85f, darkness);
 			break;
 
+		case LIGHT_TURRET:
+			/* Narrow and far, to a point at the muzzle. */
+			DN_Cone(cx + 7.0f * l->dx, cy + 7.0f * l->dy, l->dx, l->dy, 36.0f * R, 0.15f, 0.90f, darkness);
+			DN_Cone(cx + 7.0f * l->dx, cy + 7.0f * l->dy, l->dx, l->dy, 26.0f * R, 0.08f, 0.80f, darkness);
+			break;
+
+		case LIGHT_HULL:
+			/* One headlight of two: short and soft. */
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 0.0f, 1.5f, 17.0f * R, 0.24f, 0.60f, darkness);
+			break;
+
 		case LIGHT_FOOT:
 			/* A narrower cone, a flashlight. */
 			DN_Cone((float)cx, (float)cy, l->dx, l->dy, 17.0f * R, 0.30f, 0.80f, darkness);
@@ -775,7 +813,7 @@ DN_PadGlow(float cx, float cy, float w, const unsigned char *c, float strength)
 
 		for (int k = 1; k <= 8; k++) {
 			Prim_FillCircle_RGBA(x, cy, 0.9f * k, c[0], c[1], c[2],
-					(unsigned char)(((num > 1) ? 9.0f : 22.0f) * strength));
+					(unsigned char)(((num > 1) ? 6.0f : 14.5f) * strength));
 		}
 	}
 }
