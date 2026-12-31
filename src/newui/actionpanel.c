@@ -807,7 +807,7 @@ ActionPanel_DrawUnitStats(const Unit *u)
 	}
 
 	rows[num_rows].label = "Sight";
-	rows[num_rows++].value = ui->o.fogUncoverRadius;
+	rows[num_rows++].value = Unit_GetSight(u->o.type);
 
 	if (ui->movingSpeedFactor != 0) {
 		rows[num_rows].label = "Speed";
@@ -815,7 +815,7 @@ ActionPanel_DrawUnitStats(const Unit *u)
 	}
 
 	rows[num_rows].label = "Cost";
-	rows[num_rows++].value = ui->o.buildCredits;
+	rows[num_rows++].value = Unit_GetPrice(Unit_GetHouseID(u), u->o.type);
 
 	const int bottom = ActionPanel_DrawStats(y, "Unit Stats", rows, num_rows);
 	if (bottom == y)

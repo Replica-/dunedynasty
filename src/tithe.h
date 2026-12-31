@@ -16,7 +16,8 @@ extern bool g_debugTestTithe;        /* From --test-tithe: short timers, logs to
 
 extern void Tithe_Tick(void);                           /* Server logic. */
 extern bool Tithe_ControlsUnit(const struct Unit *u);   /* The tithe frigate flies by itself, with no script. */
-extern bool Tithe_IsCollectorTank(const struct Unit *u);   /* The tank that fetches the money: it has no turret. */
+extern enum HouseType Tithe_FrigateHouse(const struct Unit *u);   /* Whose colours a frigate flies. */
+extern float Tithe_GetThrust(const struct Unit *u);        /* How hard its thrusters burn, 0 to 1: while it waits and lands. */
 
 /* The game times (g_timerGame) of the spice tax pickups due within horizon ticks from
  * now, soonest first, at most max of them.  visiting is true while the frigate is here.

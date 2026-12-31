@@ -19,6 +19,7 @@ extern void Viewport_DrawTiles(void);
 extern void Viewport_DrawTileFog(void);
 extern void Viewport_DrawSandworm(const Unit *u);
 extern void Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_effect);
+extern void Viewport_DrawUnitShape(const Unit *u, int x, int y);   /* For its shadow. */
 extern void Viewport_DrawAirUnit(const Unit *u);
 extern void Viewport_DrawRallyPoint(void);
 extern void Viewport_DrawMovementIndicator(void);

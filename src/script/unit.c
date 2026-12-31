@@ -2068,7 +2068,7 @@ uint16 Script_Unit_Sandworm_GetBestTarget(ScriptEngine *script)
 	}
 
 	u2 = Unit_Sandworm_FindBestTarget(u);
-	if (u2 == NULL) return 0;
+	if (u2 == NULL) return Unit_Sandworm_WanderTarget(u);
 
 	return Tools_Index_Encode(u2->o.index, IT_UNIT);
 }

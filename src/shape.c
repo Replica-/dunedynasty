@@ -90,28 +90,28 @@ Shape_DrawRemap(enum ShapeID shapeID, enum HouseType houseID, int x, int y, enum
 	Video_DrawShape(shapeID, houseID, x, y, flags & 0x3F3);
 }
 
-void
-Shape_DrawRemapRotate(enum ShapeID shapeID, enum HouseType houseID, int x, int y, const dir24 *orient, enum WindowID windowID, int flags)
+/* Which way it points, 0 to 255 clockwise from north, between the game's steps. */
+int
+Shape_SmoothOrientation(const dir24 *orient)
 {
-	Shape_FixXY(shapeID, x, y, windowID, flags, &x, &y);
-
 	const double frame = Timer_GetUnitRotationFrame();
 	const int speed = orient->speed;
 
 	/* Based on Unit_Rotate. */
 	int diff = orient->target - orient->current;
-	int orient256;
 
 	if (diff > 128) diff -= 256;
 	if (diff < -128) diff += 256;
 
-	if (abs(speed) >= abs(diff)) {
-		orient256 = orient->current + diff * frame;
-	} else {
-		orient256 = orient->current + speed * frame;
-	}
+	return orient->current + ((abs(speed) >= abs(diff)) ? diff : speed) * frame;
+}
 
-	Video_DrawShapeRotate(shapeID, houseID, x, y, orient256, flags & 0x3F0);
+void
+Shape_DrawRemapRotate(enum ShapeID shapeID, enum HouseType houseID, int x, int y, const dir24 *orient, enum WindowID windowID, int flags)
+{
+	Shape_FixXY(shapeID, x, y, windowID, flags, &x, &y);
+
+	Video_DrawShapeRotate(shapeID, houseID, x, y, Shape_SmoothOrientation(orient), flags & 0x3F0);
 }
 
 void

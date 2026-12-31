@@ -34,6 +34,8 @@
 #include "pool/pool_unit.h"
 #include "structure.h"
 #include "table/hdmodels.h"
+#include "replicamode.h"
+#include "tithe.h"
 #include "timer/timer.h"
 #include "tools/coord.h"
 #include "tools/encoded_index.h"
@@ -365,10 +367,11 @@ HDModels_DrawUnit(const Unit *u, float x, float y, bool turret, bool highlight)
 }
 
 bool
-HDModels_DrawAirUnit(const Unit *u, float x, float y, int shadow)
+HDModels_DrawAirUnit(const Unit *u, float x, float y, int shadow, bool crate)
 {
 	const int model = HDModels_Find(u);
-	ALLEGRO_BITMAP *bmp = HDModels_Get(model, Unit_GetHouseID(u));
+	const enum HouseType houseID = (g_replicaMode && u->o.type == UNIT_FRIGATE) ? Tithe_FrigateHouse(u) : Unit_GetHouseID(u);
+	ALLEGRO_BITMAP *bmp = HDModels_Get(model, houseID);
 
 	if (bmp == NULL)
 		return false;
@@ -380,7 +383,7 @@ HDModels_DrawAirUnit(const Unit *u, float x, float y, int shadow)
 
 	if (u->o.type == UNIT_ORNITHOPTER)
 		frame = beat[u->spriteOffset & 3];
-	else if (u->o.type == UNIT_CARRYALL && u->o.flags.s.inTransport)
+	else if (crate)
 		frame = 1;
 
 	if (shadow > 0)

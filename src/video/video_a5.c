@@ -3646,6 +3646,20 @@ VideoA5_DrawShape(enum ShapeID shapeID, enum HouseType houseID, int x, int y, in
 	}
 }
 
+/* Turned about x, y, which is the point of the shape dx, dy from its middle.  The flags flip it first. */
+void
+VideoA5_DrawShapeRotateAbout(enum ShapeID shapeID, enum HouseType houseID, float x, float y, float orient256, float dx, float dy, int flags)
+{
+	ALLEGRO_BITMAP *bmp = s_shape[shapeID][houseID];
+	assert(bmp != NULL);
+
+	const int w = al_get_bitmap_width(bmp), h = al_get_bitmap_height(bmp);
+
+	/* Half a pixel for odd sizes, so that north is where Shape_DrawRemap would put it. */
+	al_draw_rotated_bitmap(bmp, w / 2.0f + dx, h / 2.0f + dy,
+			x + (w & 1) * 0.5f, y + (h & 1) * 0.5f, 2.0f * ALLEGRO_PI * orient256 / 256.0f, flags);
+}
+
 void
 VideoA5_DrawShapeRotate(enum ShapeID shapeID, enum HouseType houseID, int x, int y, int orient256, int flags)
 {

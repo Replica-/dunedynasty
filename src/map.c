@@ -474,6 +474,42 @@ static void Map_DeathHandDamageStructures(tile32 position, uint16 hitpoints)
 	}
 }
 
+/* Replica: an AI unit that is after a player's harvester is likely to turn on a player's unit
+ * that hits it.  Otherwise it goes on shooting at the harvester for as long as that is in range.
+ * @param u The unit that was hit.
+ * @param attacker The unit that hit it.
+ * @return True if it turns on the attacker.
+ */
+#define HARVESTER_RETALIATE_PERCENT 75      /* For each hit. */
+
+static bool Map_RetaliateForHarvester(Unit *u, const Unit *attacker)
+{
+	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
+
+	if (!g_replicaMode || ui->bulletType == UNIT_INVALID || ui->movementType == MOVEMENT_WINGER || u->o.type == UNIT_SANDWORM)
+		return false;
+
+	if (u->actionID == ACTION_DIE || u->actionID == ACTION_RETREAT || House_IsHuman(Unit_GetHouseID(u)))
+		return false;
+
+	const Unit *target = Tools_Index_GetUnit(u->targetAttack);
+
+	if (target == NULL || target->o.type != UNIT_HARVESTER || !House_IsHuman(Unit_GetHouseID(target)))
+		return false;
+
+	if (!House_IsHuman(Unit_GetHouseID(attacker)) || attacker->o.hitpoints == 0 || attacker->o.flags.s.isNotOnMap)
+		return false;
+
+	if (g_table_unitInfo[attacker->o.type].movementType == MOVEMENT_WINGER && !ui->o.flags.targetAir)
+		return false;
+
+	if (Tools_Random_256() % 100 >= HARVESTER_RETALIATE_PERCENT)
+		return false;
+
+	Unit_SetTarget(u, Tools_Index_Encode(attacker->o.index, IT_UNIT));
+	return true;
+}
+
 void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 unitOriginEncoded)
 {
 	/* Replica: the Death Hand has double the radius, and is weaker. */
@@ -551,6 +587,8 @@ void Map_MakeExplosion(uint16 type, tile32 position, uint16 hitpoints, uint16 un
 
 			/* Replica: a worm only turns on an attacker it could eat, on sand it can reach. */
 			if (g_replicaMode && u->o.type == UNIT_SANDWORM && !Unit_Sandworm_CouldEat(u, us)) continue;
+
+			if (Map_RetaliateForHarvester(u, us)) continue;
 
 			t = Unit_GetTeam(u);
 			if (t != NULL) {
@@ -1220,8 +1258,21 @@ uint16 Map_SearchSpiceForAIHarvester(const Unit *harvester)
 	uint16 playerBase = 0;
 	bool havePlayerBase = false;
 	uint16 bestSafe = 0, bestAny = 0;
-	int bestSafeRef = 0x7FFF, bestSafePlayer = 0;
-	int bestAnyRef = 0x7FFF;
+	int bestSafeScore = 0x7FFF, bestAnyScore = 0x7FFF;
+	const uint16 here = Tile_PackTile(harvester->o.position);
+	uint16 taken[16];
+	int numTaken = 0;
+
+	/* Where the other harvesters of the house work, or are going to. */
+	for (const Unit *u = Unit_FindFirst(&find, harvester->o.houseID, UNIT_HARVESTER);
+			u != NULL && numTaken < 16;
+			u = Unit_FindNext(&find)) {
+		if (u == harvester || u->o.flags.s.isNotOnMap)
+			continue;
+
+		taken[numTaken++] = (Tools_Index_GetType(u->targetMove) == IT_TILE)
+			? Tools_Index_GetPackedTile(u->targetMove) : Tile_PackTile(u->o.position);
+	}
 
 	for (const Structure *s = Structure_FindFirst(&find, harvester->o.houseID, STRUCTURE_REFINERY);
 			s != NULL && numRefineries < 8;
@@ -1259,17 +1310,49 @@ uint16 Map_SearchSpiceForAIHarvester(const Unit *harvester)
 
 			const int distPlayer = havePlayerBase ? Tile_GetDistancePacked(packed, playerBase) : 0x7FFF;
 
-			if (distRef < bestAnyRef) {
-				bestAnyRef = distRef;
+			/* One that has begun to fill up goes on with the spice around it, rather than drive
+			 * back and forth to whatever tile is nearest to the refinery.  An empty one looks for
+			 * a good field, not far from the refinery nor from where it is.
+			 */
+			const int distHere = Tile_GetDistancePacked(packed, here);
+			int score = (harvester->amount > 0) ? 4 * (8 * distHere + distRef) : 4 * (3 * distRef + 2 * distHere);
+
+			/* A lone tile of spice isn't worth the way: up to 24 tiles' worth of it around counts. */
+			int around = 0;
+
+			for (int dy = -2; dy <= 2; dy++) {
+				for (int dx = -2; dx <= 2; dx++) {
+					const int nx = x + dx, ny = y + dy;
+
+					if (nx < mapInfo->minX || nx >= mapInfo->minX + mapInfo->sizeX
+							|| ny < mapInfo->minY || ny >= mapInfo->minY + mapInfo->sizeY)
+						continue;
+
+					const uint16 t = Map_GetLandscapeType(Tile_PackXY(nx, ny));
+
+					if (t == LST_THICK_SPICE)
+						around += 2;
+					else if (t == LST_SPICE)
+						around++;
+				}
+			}
+			score -= 3 * min(around, 24);
+
+			/* Not in the way of another harvester. */
+			for (int i = 0; i < numTaken; i++) {
+				if (Tile_GetDistancePacked(packed, taken[i]) < 3)
+					score += 30;
+			}
+
+			if (score < bestAnyScore) {
+				bestAnyScore = score;
 				bestAny = packed;
 			}
 
 			if (distPlayer < avoidDistance) continue;
 
-			/* Nearest to a refinery; of equal ones, furthest from the player. */
-			if (distRef < bestSafeRef || (distRef == bestSafeRef && distPlayer > bestSafePlayer)) {
-				bestSafeRef = distRef;
-				bestSafePlayer = distPlayer;
+			if (score < bestSafeScore) {
+				bestSafeScore = score;
 				bestSafe = packed;
 			}
 		}

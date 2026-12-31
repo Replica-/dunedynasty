@@ -45,8 +45,8 @@ enum StormState {
 
 #define BUILD_SECONDS 10
 #define FADE_SECONDS 15
-#define TURN_SECONDS 10     /* The wind changes direction this often, */
-#define TURNING_SECONDS 2   /* turning round over this long. */
+#define TURN_SECONDS 22     /* The wind changes direction this often, */
+#define TURNING_SECONDS 16  /* turning round over this long. */
 #define MIN_WAIT_SECONDS 150
 #define MAX_WAIT_SECONDS 330
 
@@ -224,9 +224,10 @@ Storm_Streak(int ox, int oy, int w, int h, float x, float y, int len, int thick,
 {
 	const float ax = fabsf(s_windX), ay = fabsf(s_windY);
 
-	if (ay < 0.38f) {
+	/* In one piece only where it makes no difference, or streaks would jump as the wind turns. */
+	if (ay * len < 0.5f) {
 		Storm_Rect(ox, oy, w, h, (s_windX > 0.0f) ? x - len : x, y, len, thick, c, alpha);
-	} else if (ax < 0.38f) {
+	} else if (ax * len < 0.5f) {
 		Storm_Rect(ox, oy, w, h, x, (s_windY > 0.0f) ? y - len : y, thick, len, c, alpha);
 	} else {
 		for (int i = 0; i < len; i++)
@@ -476,6 +477,16 @@ Storm_Grains(float k, float seconds, int w, int h, int ox, int oy)
 			continue;
 
 		g->age += dt;
+
+		/* Those in the air turn with the wind. */
+		{
+			const float speed = sqrtf(g->vx * g->vx + g->vy * g->vy);
+			const float turn = Storm_Clamp01(2.0f * dt);
+
+			g->vx += (s_windX * speed - g->vx) * turn;
+			g->vy += (s_windY * speed - g->vy) * turn;
+		}
+
 		g->x += g->vx * dt;
 		g->y += g->vy * dt;
 

@@ -1491,6 +1491,43 @@ Scenario_Create_Reinforcement(uint8 index, enum HouseType houseType,
 	g_scenario.reinforcement[index].repeat      = repeat ? 1 : 0;
 }
 
+/* Replica: from the fourth level on, one more unit is flown in after a minute.  It is the
+ * most expensive one of the first delivery that the mission has for the player, so it suits the
+ * house and the level.  The deliveries of the mission itself come as always.
+ */
+static void
+Scenario_AddOpeningReinforcement(enum HouseType houseID)
+{
+	enum UnitType best = UNIT_INVALID;
+	uint16 first = 0xFFFF;
+	int freeIndex = -1;
+
+	if (!g_replicaMode || g_campaignID < 3)
+		return;
+
+	for (int i = 0; i < (int)lengthof(g_scenario.reinforcement); i++) {
+		const Reinforcement *r = &g_scenario.reinforcement[i];
+
+		if (r->unitID == UNIT_INDEX_INVALID) {
+			freeIndex = i;
+			continue;
+		}
+
+		const Unit *u = Unit_Get_ByIndex(r->unitID);
+
+		if (u->o.houseID != houseID || r->timeLeft > first)
+			continue;
+
+		if (r->timeLeft < first || g_table_unitInfo[u->o.type].o.buildCredits > g_table_unitInfo[best].o.buildCredits)
+			best = u->o.type;
+
+		first = r->timeLeft;
+	}
+
+	if (best != UNIT_INVALID && freeIndex >= 0)
+		Scenario_Create_Reinforcement(freeIndex, houseID, best, 7, 7, false);   /* By air to the home base.  The first of the 7 counts, ten seconds apart, is at the start. */
+}
+
 static void Scenario_Load_Team(const char *key, char *settings)
 {
 	uint8 houseType, teamActionType, movementType;
@@ -1651,6 +1688,7 @@ bool Scenario_Load(uint16 scenarioID, uint8 houseID)
 	Scenario_Load_Chunk("STRUCTURES", &Scenario_Load_Structure);
 	Scenario_Load_Chunk("MAP", &Scenario_Load_Map);
 	Scenario_Load_Chunk("REINFORCEMENTS", &Scenario_Load_Reinforcement);
+	Scenario_AddOpeningReinforcement(houseID);
 	Scenario_Load_Chunk("TEAMS", &Scenario_Load_Team);
 	Scenario_Load_Chunk("CHOAM", &Scenario_Load_Choam);
 

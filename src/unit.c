@@ -392,7 +392,8 @@ typedef struct SandwormProgress {
 	int64_t idleSince;      /* When it last had nothing to go for, or 0. */
 	int64_t sleepUntil;     /* Under the sand until then, or 0. */
 	int64_t nextWander;     /* When it may pick a new place to wander to. */
-	bool wandering;         /* Going to a place picked by Unit_Sandworm_Think. */
+	bool wandering;         /* Going to a place picked by Unit_Sandworm_Think: */
+	uint16 wanderTarget;    /* this one, an encoded tile. */
 	bool opening;           /* Under the sand for the start of the mission. */
 } SandwormProgress;
 
@@ -1165,6 +1166,7 @@ void GameLoop_Unit(void)
 
 			// Replica Sandworm default is hunt mode
 			if (unit && unit->o.type == UNIT_SANDWORM) {
+				unit->amount = 2;   /* Meals, as for the others. */
 				Unit_Server_SetAction(unit, ACTION_HUNT);
 				
 				/* ENHANCEMENT -- Make sandworms visible to all houses so they can
@@ -1869,6 +1871,7 @@ uint16 Unit_GetTargetUnitPriority(Unit *unit, Unit *target)
 	if ((target->o.seenByHouses & (1 << Unit_GetHouseID(unit))) == 0) return 0;
 
 	if (House_AreAllied(Unit_GetHouseID(unit), Unit_GetHouseID(target))) return 0;
+	if (Unit_IsOffLimits(Unit_GetHouseID(unit), target)) return 0;
 
 	unitInfo   = &g_table_unitInfo[unit->o.type];
 	targetInfo = &g_table_unitInfo[target->o.type];
@@ -2242,6 +2245,25 @@ Unit_Sandworm_RegionAt(tile32 position)
 	return s_wormRegion[Tile_PackTile(position)];
 }
 
+/* The stretch of sand a worm is on.  At the edge of the rock it can be just off it. */
+static uint16
+Unit_Sandworm_RegionOf(const Unit *worm)
+{
+	uint16 region = Unit_Sandworm_RegionAt(worm->o.position);
+	const int x = Tile_GetPosX(worm->o.position), y = Tile_GetPosY(worm->o.position);
+
+	for (int r = 1; r <= 2 && region == 0; r++) {
+		for (int dy = -r; dy <= r && region == 0; dy++) {
+			for (int dx = -r; dx <= r && region == 0; dx++) {
+				if (0 <= x + dx && x + dx < 64 && 0 <= y + dy && y + dy < 64)
+					region = s_wormRegion[Tile_PackXY(x + dx, y + dy)];
+			}
+		}
+	}
+
+	return region;
+}
+
 /* A target the worm could get at: a unit on the map, on the same stretch of
  * sand as the worm.
  */
@@ -2253,7 +2275,7 @@ Unit_Sandworm_CanReachUnit(const Unit *worm, const Unit *target)
 
 	const uint16 region = Unit_Sandworm_RegionAt(target->o.position);
 
-	return region != 0 && region == Unit_Sandworm_RegionAt(worm->o.position);
+	return region != 0 && region == Unit_Sandworm_RegionOf(worm);
 }
 
 /* Whether a human player has explored the ground a unit is on, also when the
@@ -2393,6 +2415,7 @@ Unit_Sandworm_FindTarget(Unit *unit, bool anyRegion)
  * nothing to eat anywhere, it wanders about.
  */
 #define SANDWORM_IDLE_TICKS 120         /* Two seconds without a target before it decides. */
+#define SANDWORM_LEAVE_SECONDS 60       /* This long with nothing on its own sand before it goes to look elsewhere. */
 #define SANDWORM_SLEEP_SECONDS 40
 #define SANDWORM_WANDER_RADIUS 8
 
@@ -2464,6 +2487,16 @@ Unit_Sandworm_Dive(Unit *worm)
 	p->wandering = false;
 }
 
+/* Whether the player sees the worm on the screen. */
+static bool
+Unit_Sandworm_IsWatched(const Unit *worm)
+{
+	int x, y;
+
+	return g_mapVisible[Tile_PackTile(worm->o.position)].fogOverlayBits != 0xF
+		&& Map_IsPositionInViewport(worm->o.position, &x, &y);
+}
+
 static void
 Unit_Sandworm_Think(Unit *worm)
 {
@@ -2473,7 +2506,7 @@ Unit_Sandworm_Think(Unit *worm)
 		return;
 
 	/* A target that has left the worm's sand, or is an unseen guard now, is dropped at once. */
-	if (worm->targetAttack != 0) {
+	if (worm->targetAttack != 0 && !(p->wandering && worm->targetAttack == p->wanderTarget)) {
 		const Unit *target = Tools_Index_GetUnit(worm->targetAttack);
 
 		if (target == NULL || (Unit_Sandworm_CanReachUnit(worm, target) && !Unit_Sandworm_IsHiddenGuard(target))) {
@@ -2506,28 +2539,49 @@ Unit_Sandworm_Think(Unit *worm)
 	if (g_timerGame - p->idleSince < SANDWORM_IDLE_TICKS)
 		return;
 
-	/* Something to eat on other sand: dive, and come up there. */
-	if (Unit_Sandworm_FindTarget(worm, true) != NULL) {
+	/* Something to eat on other sand: dive, and come up there.  Only after a while, as its
+	 * prey may just have driven onto rock or concrete, and never before the player's eyes.
+	 */
+	if (g_timerGame - p->idleSince >= Tools_AdjustToGameSpeed(60 * SANDWORM_LEAVE_SECONDS, 1, 0xFFFF, true)
+			&& !Unit_Sandworm_IsWatched(worm) && Unit_Sandworm_FindTarget(worm, true) != NULL) {
 		Unit_Sandworm_Dive(worm);
 		p->sleepUntil = g_timerGame + Tools_AdjustToGameSpeed(60 * SANDWORM_SLEEP_SECONDS, 1, 0xFFFF, true);
 		if (p->sleepUntil == 0) p->sleepUntil = 1;
 		return;
 	}
 
-	/* Nothing anywhere: wander about its own sand. */
-	if (worm->targetMove == 0) p->wandering = false;
-	if (worm->targetMove != 0 || Unit_IsMoving(worm) || g_timerGame < p->nextWander)
+	/* Until then: wander about its own sand. */
+	if (g_timerGame < p->nextWander)
 		return;
 
-	const uint16 region = Unit_Sandworm_RegionAt(worm->o.position);
-	const uint16 packed = Unit_Sandworm_FindTileInRegion(region, Tile_PackTile(worm->o.position), 3, SANDWORM_WANDER_RADIUS);
+	const uint16 region = Unit_Sandworm_RegionOf(worm);
+	uint16 packed = Unit_Sandworm_FindTileInRegion(region, Tile_PackTile(worm->o.position), 3, SANDWORM_WANDER_RADIUS);
 
-	p->nextWander = g_timerGame + 60 * 3 + Tools_Random_256();
+	if (packed == 0)
+		packed = Unit_Sandworm_FindTileInRegion(region, Tile_PackTile(worm->o.position), 1, 2);
+
+	p->nextWander = g_timerGame + 60 * 12 + 2 * Tools_Random_256();
 
 	if (region != 0 && packed != 0) {
-		Unit_SetDestination(worm, Tools_Index_Encode(packed, IT_TILE));
+		/* Its script only moves it to a target: it gets this one from Unit_Sandworm_WanderTarget. */
+		if (p->wandering)
+			Unit_Sandworm_DropTarget(worm);
+		p->wanderTarget = Tools_Index_Encode(packed, IT_TILE);
 		p->wandering = true;
 	}
+}
+
+/* Where a worm with nothing to go for wanders to, an encoded tile, or 0. */
+uint16
+Unit_Sandworm_WanderTarget(const Unit *worm)
+{
+	const SandwormProgress *p = &s_wormProgress[worm->o.index];
+
+	if (!g_replicaMode || !p->wandering
+			|| Tile_GetDistance(worm->o.position, Tools_Index_GetTile(p->wanderTarget)) < 256)
+		return 0;
+
+	return p->wanderTarget;
 }
 
 /* A worm is being carried if a carryall holds it. */
@@ -2575,8 +2629,57 @@ Unit_Sandworm_CountAsleep(void)
 	return count;
 }
 
+/* Replica: once the player has two harvesters, the worms that nobody has discovered wake up all
+ * the same.  Otherwise they would never do anything.
+ */
+#define SANDWORM_ROUSE_HARVESTERS 2
+#define SANDWORM_ROUSE_SECONDS 300       /* The next one comes after this to twice this. */
+
+static void
+Unit_Sandworm_RouseOne(void)
+{
+	static int64_t s_game = -1, s_next = 0;
+
+	Unit *asleep[16];
+	int num = 0;
+	bool anyAwake = false;
+	PoolFindStruct find;
+
+	if (s_game == g_tickScenarioStart
+			&& (g_timerGame < s_next || Unit_CountUnits(g_playerHouseID, UNIT_HARVESTER) < SANDWORM_ROUSE_HARVESTERS))
+		return;
+
+	g_validateStrictIfZero++;
+	for (Unit *worm = Unit_FindFirst(&find, HOUSE_FREMEN, UNIT_SANDWORM); worm != NULL; worm = Unit_FindNext(&find)) {
+		if (!worm->awaitsDiscovery)
+			anyAwake = true;
+		else if (num < 16)
+			asleep[num++] = worm;
+	}
+	g_validateStrictIfZero--;
+
+	const int64_t wait = 60 * (SANDWORM_ROUSE_SECONDS + SANDWORM_ROUSE_SECONDS * Tools_Random_256() / 255);
+
+	/* Another game, begun or loaded: with one awake already the next has to wait. */
+	if (s_game != g_tickScenarioStart) {
+		s_game = g_tickScenarioStart;
+		s_next = anyAwake ? g_timerGame + wait : 0;
+		return;
+	}
+
+	if (num == 0)
+		return;
+
+	Unit *worm = asleep[Tools_Random_256() % num];
+
+	worm->awaitsDiscovery = false;
+	worm->o.seenByHouses = 0xFF;   /* Or it would do nothing out of the player's sight. */
+	s_next = g_timerGame + wait;
+}
+
 /* Replica: keep worms under the sand: all of them at the start of a mission, and
- * those the map started with also until the ground they are in is explored.
+ * those the map started with also until the ground they are in is explored, or
+ * until Unit_Sandworm_RouseOne wakes them.
  */
 static void
 Unit_Sandworm_KeepQuiet(void)
@@ -2588,6 +2691,9 @@ Unit_Sandworm_KeepQuiet(void)
 	/* Not in the tests, see Unit_Sandworm_QuietUntil. */
 	if (until == 0)
 		return;
+
+	if (!quiet)
+		Unit_Sandworm_RouseOne();
 
 	g_validateStrictIfZero++;
 	for (Unit *worm = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_SANDWORM); worm != NULL; worm = Unit_FindNext(&find)) {
@@ -2787,6 +2893,8 @@ void Unit_SetTarget(Unit *unit, uint16 encoded)
 			}
 		}
 	}
+
+	if (Unit_IsOffLimits(Unit_GetHouseID(unit), Tools_Index_GetUnit(encoded))) return;
 
 	if (Tools_Index_Encode(unit->o.index, IT_UNIT) == encoded) {
 		encoded = Tools_Index_Encode(Tile_PackTile(unit->o.position), IT_TILE);
@@ -3164,7 +3272,14 @@ bool Unit_Move(Unit *unit, uint16 distance)
 				unit->currentDestination.y = 0;
 
 				if (unit->o.flags.s.degrades && (Tools_Random_256() & 3) == 0) {
-					Unit_Damage(unit, 1, 0);
+					if (!g_replicaMode) {
+						Unit_Damage(unit, 1, 0);
+					} else if (unit->o.hitpoints > ui->o.hitpoints / 2) {
+						/* Replica: wear from the sand is no attack, so nobody shouts about it, and
+						 * it stops at half of the hitpoints.
+						 */
+						unit->o.hitpoints--;
+					}
 				}
 
 				if (unit->o.type == UNIT_SABOTEUR) {
@@ -3756,7 +3871,7 @@ uint16 Unit_FindTargetAround(uint16 packed)
 		Unit *u;
 
 		u = Unit_Get_ByPackedTile(packed + around[i]);
-		if (u == NULL) continue;
+		if (u == NULL || Unit_IsOffLimits(g_playerHouseID, u)) continue;
 
 		return Tile_PackTile(u->o.position);
 	}
@@ -3840,6 +3955,14 @@ void Unit_SetSpeed(Unit *unit, uint16 speed)
 		/* Worms hunting harvesters (the high threat) are very fast. */
 		if (unit->o.type == UNIT_SANDWORM && Unit_SandwormsHuntHarvesters(NULL))
 			factor = 15;
+
+		/* Replica: the frigates take their time. */
+		if (g_replicaMode && unit->o.type == UNIT_FRIGATE)
+			factor = factor * 3 / 4;
+
+		/* Replica: a carryall with a load is half as fast. */
+		if (g_replicaMode && unit->o.type == UNIT_CARRYALL && unit->o.linkedID != 0xFF)
+			factor /= 2;
 
 		speed = factor * speed / 256;
 	}
@@ -4781,10 +4904,51 @@ Unit_HouseUnitCount_Add(Unit *unit, uint8 houseID)
 	}
 }
 
+/* Replica: a harvester costs players 100 more than it costs the computer. */
+uint16
+Unit_GetPrice(enum HouseType houseID, enum UnitType unitType)
+{
+	const uint16 price = g_table_unitInfo[unitType].o.buildCredits;
+
+	return (g_replicaMode && unitType == UNIT_HARVESTER && House_IsHuman(houseID)) ? price + 100 : price;
+}
+
+/* Replica: the CHOAM's frigates belong to nobody's war, so players can't fire at them. */
+bool
+Unit_IsOffLimits(enum HouseType houseID, const Unit *target)
+{
+	return g_replicaMode && target != NULL && target->o.type == UNIT_FRIGATE && House_IsHuman(houseID);
+}
+
+/* How far a unit sees, in tiles.  Replica: the scouts (quads and trikes) see a fifth further
+ * than a tank.
+ */
+uint16
+Unit_GetSight(enum UnitType unitType)
+{
+	const uint16 tank = g_table_unitInfo[UNIT_TANK].o.fogUncoverRadius;
+
+	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_RAIDER_TRIKE || unitType == UNIT_QUAD))
+		return (tank * 12 + 5) / 10;
+
+	return g_table_unitInfo[unitType].o.fogUncoverRadius;
+}
+
 uint16
 Unit_GetFogUncoverRadius(enum UnitType unitType, uint16 fogUncoverRadius)
 {
-	
+	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_RAIDER_TRIKE || unitType == UNIT_QUAD)) {
+		/* Tile_RefreshFogInRadius rounds to whole tiles: at night that must not lose the difference. */
+		const float scale = DayNight_VisionScale();
+		const int tank = (int)(g_table_unitInfo[UNIT_TANK].o.fogUncoverRadius * scale + 0.5f);
+		uint16 radius = Unit_GetSight(unitType);
+
+		while ((int)(radius * scale + 0.5f) <= tank)
+			radius++;
+
+		return radius;
+	}
+
 	if (enhancement_extend_sight_range) {
 		switch(unitType)
 		{

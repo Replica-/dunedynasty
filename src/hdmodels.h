@@ -33,7 +33,7 @@ extern void HDModels_Uninit(void);
 extern bool HDModels_DrawUnit(const struct Unit *u, float x, float y, bool turret, bool highlight);
 
 /* The same for those that fly; shadow is how dark theirs is on the ground, 0 to 255. */
-extern bool HDModels_DrawAirUnit(const struct Unit *u, float x, float y, int shadow);
+extern bool HDModels_DrawAirUnit(const struct Unit *u, float x, float y, int shadow, bool crate);
 
 /* The unit as it is now in a bitmap of its own, for its wreck; NULL if it has no model. */
 extern struct ALLEGRO_BITMAP *HDModels_CopyUnit(const struct Unit *u);

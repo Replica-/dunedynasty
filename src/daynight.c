@@ -321,7 +321,9 @@ DayNight_DrawShadows(void)
 		}
 	}
 
-	/* Units: a squashed shadow smeared along the sun's direction. */
+	/* Units: their own shape, swept along the shadow. */
+	Prim_BeginSilhouettes((unsigned char)(100.0f * d));      /* Small, so darker than those of buildings. */
+
 	for (const Unit *u = Unit_FindFirst(&find, HOUSE_INVALID, UNIT_INVALID);
 			u != NULL;
 			u = Unit_FindNext(&find)) {
@@ -338,17 +340,18 @@ DayNight_DrawShadows(void)
 			continue;
 
 		const bool foot = (ui->movementType == MOVEMENT_FOOT);
-		const float rx = foot ? 3.0f : 7.0f;
-		const float ry = foot ? 2.0f : 4.0f;
-		const float reach = (foot ? 5.0f : 8.0f) * length;
+		const float height = foot ? 2.5f : 4.0f;
+		const float dx = sx * length * height, dy = sy * length * height;
+		const int steps = (int)ceilf(fmaxf(fabsf(dx), fabsf(dy)));
 
-		for (int i = 0; i <= 3; i++) {
-			const float t = (float)i / 3.0f;
+		x += (int16)g_table_tilediff[0][u->wobbleIndex].x;
+		y += (int16)g_table_tilediff[0][u->wobbleIndex].y;
 
-			DN_Ellipse(x + sx * reach * t, y + 2.0f + sy * reach * t, rx, ry, 0, 0, 0, alpha);
-		}
+		for (int i = 1; i <= steps; i++)
+			Viewport_DrawUnitShape(u, x + (int)floorf(dx * i / steps + 0.5f), y + (int)floorf(dy * i / steps + 0.5f));
 	}
 
+	Prim_EndSilhouettes();
 	Prim_LayerEnd();
 	Prim_LayerDraw(PRIM_LAYER_SHADOW, ox, oy);
 }
@@ -443,6 +446,32 @@ DN_BuildingLight(const Structure *s)
 	return ((f >> 24) / 255.0f < b * 1.3f) ? b : b * 0.2f;
 }
 
+/* Two of the three soldiers of a squad carry a flashlight, each pointing a little his own way.
+ * Which two, and how they hold them, differs from squad to squad.
+ */
+static void
+DN_AddSquadLights(const Unit *u, int x, int y, float facing)
+{
+	static const int soldier[3][2] = { { -4, -3 }, { 4, -4 }, { 0, 3 } };
+	const uint32_t h = (uint32_t)(u->o.index + 1) * 2654435761u;
+	const int without = (h >> 8) % 3;
+	const int *left = soldier[(without + 1) % 3], *right = soldier[(without + 2) % 3];
+
+	/* The one on the left points further left, so that the beams do not cross. */
+	if ((left[0] - right[0]) * cosf(facing) + (left[1] - right[1]) * sinf(facing) > 0.0f) {
+		const int *other = left;
+
+		left = right;
+		right = other;
+	}
+
+	const float a = facing - 0.12f - 0.20f * ((h >> 12) & 0xFF) / 255.0f;
+	const float b = facing + 0.12f + 0.20f * ((h >> 20) & 0xFF) / 255.0f;
+
+	DN_AddLight(x + left[0], y + left[1], sinf(a), -cosf(a), 0, LIGHT_FOOT);
+	DN_AddLight(x + right[0], y + right[1], sinf(b), -cosf(b), 0, LIGHT_FOOT);
+}
+
 static void
 DN_GatherLights(void)
 {
@@ -468,9 +497,19 @@ DN_GatherLights(void)
 			/* A flashlight, pointing the way the soldier faces. */
 			const float a = (float)(uint8)u->orientation[0].current * 2.0f * PI_F / 256.0f;
 
-			DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_FOOT);
+			if (u->o.type == UNIT_INFANTRY || u->o.type == UNIT_TROOPERS)
+				DN_AddSquadLights(u, x, y, a);
+			else
+				DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_FOOT);
 		} else if (ui->movementType == MOVEMENT_WINGER) {
-			continue;   /* Flyers carry no light. */
+			/* Flyers carry no light, but the tax frigate's thrusters glow. */
+			const float thrust = Tithe_GetThrust(u);
+
+			if (thrust > 0.0f) {
+				DN_AddLight(x, y, 0.0f, 0.0f, 0, LIGHT_FLYER);
+				if (s_numLights > 0 && s_lights[s_numLights - 1].kind == LIGHT_FLYER)
+					s_lights[s_numLights - 1].strength = thrust;
+			}
 		} else {
 			/* Facing: 0 is up, and it turns clockwise.  Vehicles with a turret shine where it points. */
 			const float a = (float)(uint8)u->orientation[ui->o.flags.hasTurret ? 1 : 0].current * 2.0f * PI_F / 256.0f;
@@ -564,6 +603,43 @@ DN_Cone(float cx, float cy, float dx, float dy, float length, float halfAngle, f
 	}
 }
 
+/* The beam of a vehicle: like a cone, but it starts as wide as the vehicle, at its front, as if
+ * from a headlight at each corner, and spreads from there.  Still one light, in many slices.
+ */
+static void
+DN_Beam(float cx, float cy, float dx, float dy, float front, float halfWidth, float length, float halfAngle, float amount, float darkness)
+{
+	enum { RINGS = 12, STEPS = 8 };
+	const float each = darkness * amount / RINGS;
+	const float base = atan2f(dy, dx);
+
+	cx += dx * front;
+	cy += dy * front;
+
+	for (int i = 0; i < RINGS; i++) {
+		const float k = 1.0f - 0.85f * (float)i / RINGS;
+		const float r = length * k;
+		const float spread = halfAngle * (0.35f + 0.65f * k);
+		const float side = halfWidth * (0.70f + 0.30f * k);     /* Soft at the sides, but wide all the same. */
+		float nx = 0.0f, ny = 0.0f, fx = 0.0f, fy = 0.0f;
+
+		for (int s = 0; s <= STEPS; s++) {
+			const float across = 2.0f * (float)s / STEPS - 1.0f;
+			const float a = base + spread * across;
+			const float mx = cx - dy * side * across, my = cy + dx * side * across;
+			const float qx = mx + cosf(a) * r, qy = my + sinf(a) * r;
+
+			if (s > 0) {
+				Prim_FillTriangle_RGBA(nx, ny, fx, fy, qx, qy, 0, 0, 0, (unsigned char)(each + 0.5f));
+				Prim_FillTriangle_RGBA(nx, ny, qx, qy, mx, my, 0, 0, 0, (unsigned char)(each + 0.5f));
+			}
+
+			nx = mx; ny = my;
+			fx = qx; fy = qy;
+		}
+	}
+}
+
 /* Units see three times as far as they used to, and the light is much stronger. */
 #define UNIT_LIGHT_RANGE 3.0f
 
@@ -576,8 +652,8 @@ DN_PaintLight(const Light *l, float darkness)
 
 	switch (l->kind) {
 		case LIGHT_HEADLIGHT:
-			/* A cone of light in front of the vehicle, with no circle round it. */
-			DN_Cone((float)cx, (float)cy, l->dx, l->dy, 31.0f * R, 0.42f, 0.85f, darkness);
+			/* A beam in front of the vehicle, as wide as it is, with no circle round it. */
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 6.0f, 31.0f * R - 5.0f, 0.42f, 0.85f, darkness);
 			break;
 
 		case LIGHT_FOOT:
@@ -586,7 +662,8 @@ DN_PaintLight(const Light *l, float darkness)
 			break;
 
 		case LIGHT_FLYER:
-			/* No light of their own. */
+			/* Its thrusters. */
+			DN_SoftLight(cx, cy, 34.0f, 0.18f * l->strength, darkness);
 			break;
 
 		case LIGHT_BUILDING:
@@ -687,6 +764,66 @@ DN_TintGround(int w, int h, float night, unsigned char r, unsigned char g, unsig
 	Prim_AlphaGrid(cols, rows, unseen, x, y, edge, r, g, b, -edge, -edge, w + edge, h + edge);
 }
 
+/* One lit mark on a landing pad, w pixels wide: the light itself, and its glow on what is round it. */
+static void
+DN_PadGlow(float cx, float cy, float w, const unsigned char *c, float strength)
+{
+	const int num = (w > 0.0f) ? 5 : 1;
+
+	for (int i = 0; i < num; i++) {
+		const float x = (num > 1) ? cx - w / 2 + w * i / (num - 1) : cx;
+
+		for (int k = 1; k <= 8; k++) {
+			Prim_FillCircle_RGBA(x, cy, 0.9f * k, c[0], c[1], c[2],
+					(unsigned char)(((num > 1) ? 9.0f : 22.0f) * strength));
+		}
+	}
+}
+
+/* The marks on the landing pad of a refinery light up in turn, in the colour of the house, while
+ * a harvester is on its way.  In the dark those that are lit glow.
+ */
+static void
+DN_DrawPadLights(int ox, int oy, float night)
+{
+	const uint16 *icons = &g_iconMap[g_iconMap[ICM_ICONGROUP_SPICE_REFINERY]];
+	PoolFindStruct find;
+
+	Prim_SetAdditive(true);
+
+	for (const Structure *s = Structure_FindFirst(&find, HOUSE_INVALID, STRUCTURE_REFINERY);
+			s != NULL;
+			s = Structure_FindNext(&find)) {
+		if (s->state != STRUCTURE_STATE_BUSY || s->o.flags.s.isNotOnMap || DN_IsHidden(s->o.position))
+			continue;
+
+		const float strength = night * DN_BuildingLight(s);
+		int x, y;
+
+		if (strength <= 0.0f || !Map_IsPositionInViewport(s->o.position, &x, &y))
+			continue;
+
+		/* As set by its animation: six tiles for each picture, and the pad is the right hand column. */
+		const uint16 icon = g_map[Tile_PackTile(s->o.position) + 2].groundSpriteID;
+		const float cx = ox + x + 40.0f, cy = oy + y + 16.0f;
+		unsigned char ramp[7][3];
+
+		VideoA5_GetHouseRamp(s->o.houseID, ramp);
+
+		if (icon == icons[6 * 2 + 2]) {
+			DN_PadGlow(cx, cy - 12.5f, 8.0f, ramp[1], strength);
+			DN_PadGlow(cx, cy + 12.5f, 8.0f, ramp[1], strength);
+		} else if (icon == icons[6 * 4 + 2]) {
+			DN_PadGlow(cx, cy - 7.7f, 5.0f, ramp[1], strength);
+			DN_PadGlow(cx, cy + 7.7f, 5.0f, ramp[1], strength);
+		} else if (icon == icons[6 * 6 + 2]) {
+			DN_PadGlow(cx, cy, 0.0f, ramp[1], strength);
+		}
+	}
+
+	Prim_SetAdditive(false);
+}
+
 void
 DayNight_DrawDarkness(void)
 {
@@ -758,6 +895,7 @@ DayNight_DrawDarkness(void)
 
 	Prim_LayerEnd();
 	Prim_LayerDraw(PRIM_LAYER_DARK, ox, oy);
+	DN_DrawPadLights(ox, oy, n);
 }
 
 /*--------------------------------------------------------------*/

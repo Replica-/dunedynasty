@@ -1055,6 +1055,54 @@ Explosion_DrawFire(int x, int y, float smoke, float flames, uint32 seed)
 		Fx_DrawFireEx(x, y, Timer_GetTicks(), Fx_Clamp01(smoke), Fx_Clamp01(flames), seed, false);
 }
 
+void
+Explosion_DrawThrusters(int x, int y, float facing, float thrust)
+{
+	/* Under the four corners of the hull: right of the middle, and ahead of it. */
+	static const float nozzle[4][2] = { { -7.0f, -8.0f }, { 7.0f, -8.0f }, { -7.0f, 8.0f }, { 7.0f, 8.0f } };
+	static const unsigned char core[3]  = { 200, 225, 255 };
+	static const unsigned char blue[3]  = {  90, 150, 255 };
+	static const unsigned char amber[3] = { 255, 140,  50 };
+
+	thrust = Fx_Clamp01(thrust);
+	if (thrust <= 0.0f || !VideoA5_HardwareEffectsActive())
+		return;
+
+	const int64_t now = Timer_GetTicks();
+	const float c = cosf(facing), s = sinf(facing);
+
+	Prim_SetAdditive(true);
+
+	for (int n = 0; n < 4; n++) {
+		const float nx = nozzle[n][0] * c - nozzle[n][1] * s;
+		const float ny = nozzle[n][0] * s + nozzle[n][1] * c;
+		const float length = sqrtf(nx * nx + ny * ny);
+		const float pulse = 0.8f + 0.2f * sinf((float)(now % 6283) * 0.9f + n * 1.7f);
+
+		/* The glow on the ground below. */
+		for (int k = 0; k < 5; k++)
+			Fx_Pixel(x, y, nx * 1.25f, ny * 1.25f + 1.0f, 6 + 4 * k, blue, thrust * pulse * 0.025f);
+
+		/* Puffs that leave the nozzle one after another, white hot, then blue, then amber. */
+		for (int i = 0; i < 11; i++) {
+			const int life = 20;
+			const int64_t clock = now + i * life / 11 + n * 5;
+			const float age = (float)(clock % life) / life;
+			const uint32 seed = Fx_Hash((uint32)(clock / life), (uint32)(n * 64 + i));
+			const float spread = (Fx_Rand(seed, i, 1) - 0.5f) * (4.0f + 9.0f * age);
+			const float reach = age * (12.0f + 9.0f * Fx_Rand(seed, i, 2)) * pulse;
+			const unsigned char *colour = (age < 0.25f) ? core : (age < 0.6f) ? blue : amber;
+
+			Fx_Pixel(x, y,
+					nx + (nx / length) * reach - (ny / length) * spread,
+					ny + (ny / length) * reach + (nx / length) * spread + 3.0f * age,
+					(age < 0.65f) ? 2 : 1, colour, thrust * (1.0f - age) * 0.9f);
+		}
+	}
+
+	Prim_SetAdditive(false);
+}
+
 /* Billows of tinted gas that grow and drift. */
 static void
 Fx_DrawGas(int bx, int by, float t, uint8 houseID, uint32 seed)

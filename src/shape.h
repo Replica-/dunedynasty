@@ -143,6 +143,7 @@ extern int Shape_Height(enum ShapeID shapeID);
 extern void Shape_Draw(enum ShapeID shapeID, int x, int y, enum WindowID windowID, int flags);
 extern void Shape_DrawScale(enum ShapeID shapeID, int x, int y, int w, int h, enum WindowID windowID, int flags);
 extern void Shape_DrawRemap(enum ShapeID shapeID, enum HouseType houseID, int x, int y, enum WindowID windowID, int flags);
+extern int Shape_SmoothOrientation(const dir24 *orient);
 extern void Shape_DrawRemapRotate(enum ShapeID shapeID, enum HouseType houseID, int x, int y, const dir24 *orient, enum WindowID windowID, int flags);
 extern void Shape_DrawGrey(enum ShapeID shapeID, int x, int y, enum WindowID windowID, int flags);
 extern void Shape_DrawGreyScale(enum ShapeID shapeID, int x, int y, int w, int h, enum WindowID windowID, int flags);

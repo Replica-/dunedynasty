@@ -224,12 +224,11 @@ void GameLoop_Structure(void)
 					}
 
 					buildCost = oi->buildCredits * 256 / oi->buildTime;
+					if (s->o.type != STRUCTURE_CONSTRUCTION_YARD && s->o.type != STRUCTURE_REPAIR)
+						buildCost = Unit_GetPrice(s->o.houseID, s->objectType) * 256 / oi->buildTime;
 
-					// Replica: COSTS 
-					if (AI_IsBrutalAI(s->o.houseID)) {
-						/* The brutal AI pays about 91% of the normal cost. */
-						buildCost = buildSpeed * buildCost / (1.1*256);
-					} else if (buildSpeed < 256) {
+					/* The same price for everyone, the brutal AI too. */
+					if (buildSpeed < 256) {
 						buildCost = buildSpeed * buildCost / 256;
 					}
 
@@ -1665,20 +1664,23 @@ static bool Structure_CheckAvailableConcrete(uint16 structureType, uint8 houseID
 void Structure_Server_CancelBuild(Structure *s)
 {
 	ObjectInfo *oi;
+	uint16 price;
 
 	if (s == NULL || s->o.linkedID == 0xFF) return;
 
 	if (s->o.type == STRUCTURE_CONSTRUCTION_YARD) {
 		Structure *s2 = Structure_Get_ByIndex(s->o.linkedID);
 		oi = &g_table_structureInfo[s2->o.type].o;
+		price = oi->buildCredits;
 		Structure_Free(s2);
 	} else {
 		Unit *u = Unit_Get_ByIndex(s->o.linkedID);
 		oi = &g_table_unitInfo[u->o.type].o;
+		price = Unit_GetPrice(s->o.houseID, u->o.type);
 		Unit_Free(u);
 	}
 
-	House_Get_ByIndex(s->o.houseID)->credits += ((oi->buildTime - (s->countDown >> 8)) * 256 / oi->buildTime) * oi->buildCredits / 256;
+	House_Get_ByIndex(s->o.houseID)->credits += ((oi->buildTime - (s->countDown >> 8)) * 256 / oi->buildTime) * price / 256;
 
 	s->o.flags.s.onHold = false;
 	s->countDown = 0;
@@ -2173,11 +2175,11 @@ void Structure_InitFactoryItems(const Structure *s)
 			g_factoryWindowItems[g_factoryWindowTotal].shortcut = g_table_unitInfo[unitType].shortcut;
 
 			if (s->o.type == STRUCTURE_STARPORT) {
-				g_factoryWindowItems[g_factoryWindowTotal].credits = Random_Starport_CalculatePrice(oi->buildCredits);
+				g_factoryWindowItems[g_factoryWindowTotal].credits = Random_Starport_CalculatePrice(Unit_GetPrice(s->o.houseID, unitType));
 			} else if (available == -1) {
 				g_factoryWindowItems[g_factoryWindowTotal].credits = floor(si->o.buildCredits / 40) * 20;
 			} else {
-				g_factoryWindowItems[g_factoryWindowTotal].credits = oi->buildCredits;
+				g_factoryWindowItems[g_factoryWindowTotal].credits = Unit_GetPrice(s->o.houseID, unitType);
 			}
 
 			g_factoryWindowTotal++;

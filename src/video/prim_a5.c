@@ -196,7 +196,28 @@ Prim_SetBlend(enum PrimBlend mode)
 			al_set_separate_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA,
 					ALLEGRO_ADD, ALLEGRO_ZERO, ALLEGRO_ONE);
 			break;
+
+		case PRIM_BLEND_MULTIPLY:
+			al_set_separate_blender(ALLEGRO_ADD, ALLEGRO_DEST_COLOR, ALLEGRO_ZERO,
+					ALLEGRO_ADD, ALLEGRO_ZERO, ALLEGRO_ONE);
+			break;
 	}
+}
+
+void
+Prim_BeginSilhouettes(unsigned char alpha)
+{
+	al_set_blend_color(al_map_rgba(0, 0, 0, alpha));
+	al_set_separate_blender(ALLEGRO_ADD, ALLEGRO_ZERO, ALLEGRO_ONE,
+			ALLEGRO_ADD, ALLEGRO_CONST_COLOR, ALLEGRO_INVERSE_ALPHA);
+	al_hold_bitmap_drawing(true);
+}
+
+void
+Prim_EndSilhouettes(void)
+{
+	al_hold_bitmap_drawing(false);
+	Prim_SetBlend(PRIM_BLEND_NORMAL);
 }
 
 /*--------------------------------------------------------------*/

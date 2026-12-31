@@ -24,6 +24,7 @@
 #include "scenario.h"
 #include "sprites.h"
 #include "tools/coord.h"
+#include "timer/timer.h"
 
 enum {
 	TILE = 16,
@@ -77,6 +78,8 @@ static float s_windx, s_windy;
 
 static uint16 s_tile[MAP_SIZE_MAX * MAP_SIZE_MAX];          /* What is painted there. */
 static bool s_dirty[MAP_SIZE_MAX * MAP_SIZE_MAX];
+static bool s_waiting[MAP_SIZE_MAX * MAP_SIZE_MAX];         /* Its masks are done, and it is still to be painted. */
+static bool s_now[MAP_SIZE_MAX * MAP_SIZE_MAX];             /* Those to work on in this step. */
 static bool s_yard[MAP_SIZE_MAX * MAP_SIZE_MAX];            /* A construction yard stands on the gravel. */
 static uint16 s_yardIcon[MAP_SIZE_MAX * MAP_SIZE_MAX];
 static bool s_flat[MAP_SIZE_MAX * MAP_SIZE_MAX];            /* There is or was something the sand lies flat round. */
@@ -910,7 +913,7 @@ static void
 Terrain_DoJob(const Job *job)
 {
 	for (int i = job->first; i < NUM_TILES; i += job->step) {
-		if (s_dirty[i])
+		if (s_now[i])
 			job->func(i);
 	}
 }
@@ -923,12 +926,16 @@ Terrain_Thread(ALLEGRO_THREAD *thread, void *arg)
 	return NULL;
 }
 
-/* For each tile that changed; each only writes its own part.  With many, on several processors. */
+/* For each tile in s_now; each only writes its own part.  On several processors, one for every
+ * perThread tiles.
+ */
 static void
-Terrain_ForDirtyTiles(void (*func)(int packed), int num)
+Terrain_ForTiles(void (*func)(int packed), int num, int perThread)
 {
 	const int cpus = al_get_cpu_count();
-	const int count = (num < 64 || cpus < 2) ? 1 : (cpus < MAX_THREADS) ? cpus : MAX_THREADS;
+	const int most = (cpus < MAX_THREADS) ? cpus : MAX_THREADS;
+	const int wanted = num / perThread;
+	const int count = (wanted < 2 || most < 2) ? 1 : (wanted < most) ? wanted : most;
 	ALLEGRO_THREAD *thread[MAX_THREADS] = { NULL };
 	Job job[MAX_THREADS];
 
@@ -962,13 +969,13 @@ Terrain_ForDirtyTiles(void (*func)(int packed), int num)
 void
 Terrain_Begin(void)
 {
-	/* The map under everything tells one game from the next. */
-	uint32 hash = g_scenario.mapSeed * 31u + 7u;
+	/* When it started tells one game from the next, besides the map.  (Not the map as it is now:
+	 * spice changes that, and painting all of it anew takes a second.)
+	 */
+	static int64_t s_madeAt = -1;
+	const uint32 hash = g_scenario.mapSeed;
 
-	for (int i = 0; i < MAP_SIZE_MAX * MAP_SIZE_MAX; i += 13)
-		hash = (hash * 16777619u) ^ (g_mapSpriteID[i] & 0x7FFF);
-
-	if (s_made && hash == s_madeFor)
+	if (s_made && hash == s_madeFor && s_madeAt == g_tickScenarioStart)
 		return;
 
 	if (s_picture == NULL) {
@@ -1011,11 +1018,13 @@ Terrain_Begin(void)
 	for (int i = 0; i < MAP_SIZE_MAX * MAP_SIZE_MAX; i++) {
 		s_tile[i] = NO_TILE;
 		s_dirty[i] = false;
+		s_waiting[i] = false;
 		s_flat[i] = false;
 		s_yard[i] = false;
 	}
 
 	s_madeFor = hash;
+	s_madeAt = g_tickScenarioStart;
 	s_made = true;
 }
 
@@ -1048,6 +1057,13 @@ Terrain_SetTile(int packed, uint16 iconID)
 
 	if (s_tile[packed] == iconID && s_yard[packed] == yard)
 		return;
+
+	/* One picture of a building for another, as its lights blink: nothing changes for the ground. */
+	if (s_tile[packed] != NO_TILE && s_yard[packed] == yard
+			&& Terrain_IconIndex(s_tile[packed]) < 0 && Terrain_IconIndex(iconID) < 0) {
+		s_tile[packed] = iconID;
+		return;
+	}
 
 	const int tilex = packed % MAP_SIZE_MAX, tiley = packed / MAP_SIZE_MAX;
 
@@ -1105,33 +1121,66 @@ Terrain_PaintRockMask(int packed)
 	}
 }
 
+/* With more than this, a new map say, all are painted at once.  Otherwise this many in a frame:
+ * a tile takes over a millisecond, and a spice bloom changes well over a hundred.
+ */
+#define PAINT_ALL 1500
+#define PAINT_PER_FRAME 24
+
 /* After the tiles are set: paint those that changed. */
 void
 Terrain_End(void)
 {
-	int num = 0;
+	static int s_next = 0;
+	int num = 0, waiting = 0;
 
 	if (!s_made)
 		return;
 
-	for (int i = 0; i < MAP_SIZE_MAX * MAP_SIZE_MAX; i++) {
-		if (s_dirty[i])
+	for (int i = 0; i < NUM_TILES; i++) {
+		s_now[i] = s_dirty[i];
+		if (s_dirty[i]) {
+			s_waiting[i] = true;
 			num++;
+		}
+		if (s_waiting[i])
+			waiting++;
 	}
 
-	if (num == 0)
+	if (waiting == 0)
 		return;
 
-	Terrain_ForDirtyTiles(Terrain_SoftenTile, num);
-	Terrain_ForDirtyTiles(Terrain_PaintTile, num);
+	/* The masks of all of them first, as a tile looks at those of its neighbours. */
+	if (num > 0)
+		Terrain_ForTiles(Terrain_SoftenTile, num, 24);
+
+	memset(s_dirty, 0, sizeof(s_dirty));
+
+	const bool all = (waiting > PAINT_ALL);
+	const int most = all ? NUM_TILES : PAINT_PER_FRAME;
+	const int first = s_next;
+
+	/* Go on from where the last frame stopped, so that every tile gets its turn. */
+	memset(s_now, 0, sizeof(s_now));
+	num = 0;
+	for (int k = 0; k < NUM_TILES && num < most; k++) {
+		const int i = (first + k) % NUM_TILES;
+
+		if (s_waiting[i]) {
+			s_waiting[i] = false;
+			s_now[i] = true;
+			s_next = (i + 1) % NUM_TILES;
+			num++;
+		}
+	}
+
+	Terrain_ForTiles(Terrain_PaintTile, num, 2);
 	if (s_rockPixels != NULL)
-		Terrain_ForDirtyTiles(Terrain_PaintRockMask, num);
+		Terrain_ForTiles(Terrain_PaintRockMask, num, 24);
 
-	/* One by one, unless there are many. */
-	const bool all = (num > 256);
-
-	for (int i = 0; i < MAP_SIZE_MAX * MAP_SIZE_MAX; i++) {
-		if (!all && !s_dirty[i])
+	/* One by one, unless it is the whole map. */
+	for (int i = 0; i < NUM_TILES; i++) {
+		if (!all && !s_now[i])
 			continue;
 
 		const int tilex = all ? 0 : i % MAP_SIZE_MAX, tiley = all ? 0 : i / MAP_SIZE_MAX;
@@ -1146,8 +1195,6 @@ Terrain_End(void)
 		if (all)
 			break;
 	}
-
-	memset(s_dirty, 0, sizeof(s_dirty));
 }
 
 void

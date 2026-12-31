@@ -206,6 +206,10 @@ extern void Unit_AddToTile(Unit *unit, uint16 packed);
 extern void Unit_Server_LaunchHouseMissile(struct House *h, uint16 packed);
 extern void Unit_HouseUnitCount_Remove(Unit *unit);
 extern void Unit_HouseUnitCount_Add(Unit *unit, uint8 houseID);
+extern uint16 Unit_Sandworm_WanderTarget(const Unit *worm);
+extern uint16 Unit_GetPrice(enum HouseType houseID, enum UnitType unitType);
+extern bool Unit_IsOffLimits(enum HouseType houseID, const Unit *target);
+extern uint16 Unit_GetSight(enum UnitType unitType);
 extern uint16 Unit_GetFogUncoverRadius(enum UnitType unitType, uint16 fogUncoverRadius);
 
 extern uint16 Unit_GetTargetUnitPriority(Unit *unit, Unit *target);

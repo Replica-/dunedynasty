@@ -1,9 +1,10 @@
 /** @file src/tithe.c The Sardaukar tithe.
  *
- * Every five minutes a Sardaukar frigate comes in and lands on the refinery
- * nearest the middle of the map to collect 100 credits.  It waits for about two
- * minutes for the money to be there.  When it is, the frigate takes it and
- * leaves.  When it is not, the frigate leaves empty-handed, and after three of
+ * Twice a day a Sardaukar frigate comes in for the spice tax.  It lands on one of
+ * the player's refineries, takes the money there and leaves.  While they are all
+ * busy, or the money is not there, it hovers near one for up to two minutes, so
+ * that it never keeps a harvester out for nothing.  When it has the money, it
+ * leaves.  When there is none, the frigate leaves empty-handed, and after three of
  * those in a row the Sardaukar send reinforcements to wipe out the player:
  * three devastators and three sets of troopers, each brought in by carryall.
  *
@@ -75,12 +76,17 @@ Tithe_Credits(void)
 
 enum TitheState {
 	TITHE_IDLE,         /* Waiting for the next pickup. */
-	TITHE_INBOUND,      /* The frigate is on its way to the refinery. */
-	TITHE_LANDED,       /* It is down, waiting for the money. */
+	TITHE_INBOUND,      /* The frigate is on its way to the refinery, or to where it waits. */
+	TITHE_WAITING,      /* It hovers near a refinery, for one to be free and for the money. */
+	TITHE_LANDED,       /* It is down on the refinery, taking the money. */
 	TITHE_LEAVING       /* It has what it came for, or has given up. */
 };
 
 #define NUM_PUNISHMENT 6
+
+#define COLLECT_SECONDS 5           /* On the refinery. */
+#define APPROACH_DISTANCE (6 * 256) /* From here on it needs the refinery to itself. */
+#define LANDING_DISTANCE 1024       /* From here on it flies slowly, on its thrusters. */
 
 static enum TitheState s_state = TITHE_IDLE;
 static int64_t s_scenarioStart = -1;
@@ -100,21 +106,12 @@ static enum UnitType s_pending[NUM_PUNISHMENT];
 static int s_numPending = 0;
 static int s_punishments = 0;
 static int s_visits = 0;
-static enum StructureType s_landType = STRUCTURE_REFINERY;   /* The test may land on something else when there is no refinery. */
 
-enum TankPhase {
-	TANK_NONE,         /* No tank this visit. */
-	TANK_OUT,          /* Driving to the refinery. */
-	TANK_WAIT,         /* At the refinery, waiting for the money. */
-	TANK_BACK          /* Driving back to the frigate to get on. */
-};
-
-static tile32 s_landTarget;             /* Where the frigate sets down. */
-static uint16 s_parkPacked = 0;         /* The tile under it, or 0 when it lands on the refinery itself. */
-static uint16 s_pickupPacked = 0;       /* Where the tank is paid. */
-static uint16 s_tankIndex = UNIT_INDEX_INVALID;
-static enum TankPhase s_tankPhase = TANK_NONE;
-static bool s_paid = false;
+static bool s_waits = false;            /* It has found no refinery free, or no money: it goes to s_waitTarget. */
+static tile32 s_waitTarget;
+static bool s_turning = false;          /* Has a refinery, and turns towards it before it moves off. */
+static bool s_lined = false;            /* Right above the pad, and coming down to it. */
+static int64_t s_collectAt = 0;         /* Game time when it has the money on board. */
 
 static void
 Tithe_Log(const char *fmt, ...)
@@ -194,9 +191,44 @@ Tithe_StructureCentre(const Structure *s)
 	return t;
 }
 
-/* The player's refinery nearest the middle of the map, or NULL. */
+/* The pad of a refinery is its right end, and harvesters park there facing down the screen. */
+#define PAD_FACING ((int8)-128)
+#define PAD_LINE_UP (4 * 256)
+
+static tile32
+Tithe_Pad(const Structure *s)
+{
+	tile32 t = s->o.position;
+
+	t.x += 2 * 256 + 128;
+	t.y += 256;
+	return t;
+}
+
+/* Above the pad on the screen: from here the frigate comes straight down to it. */
+static tile32
+Tithe_LineUp(const Structure *s)
+{
+	const int top = g_mapInfos[g_scenario.mapScale].minY * 256 + 128;
+	tile32 t = Tithe_Pad(s);
+
+	if ((int)t.y - PAD_LINE_UP >= top)
+		t.y -= PAD_LINE_UP;
+	else if (t.y > top)
+		t.y = top;
+	return t;
+}
+
+/* Nothing inside, and nothing on its way there. */
+static bool
+Tithe_IsFree(const Structure *s)
+{
+	return s->state == STRUCTURE_STATE_IDLE && s->o.linkedID == 0xFF && s->o.script.variables[4] == 0;
+}
+
+/* The player's refinery nearest the middle of the map, of the free ones only if asked, or NULL. */
 static Structure *
-Tithe_FindRefinery(void)
+Tithe_FindRefinery(bool onlyFree)
 {
 	const MapInfo *mapInfo = &g_mapInfos[g_scenario.mapScale];
 	const int cx = mapInfo->minX + mapInfo->sizeX / 2;
@@ -205,10 +237,10 @@ Tithe_FindRefinery(void)
 	Structure *best = NULL;
 	int bestScore = 0;
 
-	for (Structure *s = Structure_FindFirst(&find, g_playerHouseID, s_landType);
+	for (Structure *s = Structure_FindFirst(&find, g_playerHouseID, STRUCTURE_REFINERY);
 			s != NULL;
 			s = Structure_FindNext(&find)) {
-		if (s->o.flags.s.isNotOnMap)
+		if (s->o.flags.s.isNotOnMap || (onlyFree && !Tithe_IsFree(s)))
 			continue;
 
 		const uint16 packed = Tile_PackTile(s->o.position);
@@ -245,7 +277,7 @@ Tithe_GetHouse(void)
 
 /*--------------------------------------------------------------*/
 
-/* Ground a frigate can sit on and a tank can drive over, with nothing on it. */
+/* Ground with nothing on it. */
 static bool
 Tithe_IsOpenGround(int x, int y)
 {
@@ -277,30 +309,33 @@ Tithe_IsOpenGround(int x, int y)
 	}
 }
 
-/* Where the frigate sets down and where the tank goes to be paid, for the refinery it is
- * coming for.  The frigate parks as near the refinery as it can on an empty block of ground
- * (the ground it sits on and all round it free, so the tank can get out), and the tank
- * drives to the free tile touching the refinery that is nearest the frigate.
- */
+/* Where the frigate waits: over open ground as near the refinery as there is, clear of the way in. */
 static void
-Tithe_PlanLanding(const Structure *refinery)
+Tithe_PlanWaiting(const Unit *u, const Structure *refinery)
 {
 	const XYSize *size = &g_table_structure_layoutSize[g_table_structureInfo[refinery->o.type].layout];
 	const uint16 corner = Tile_PackTile(refinery->o.position);
 	const int rx0 = Tile_GetPackedX(corner), ry0 = Tile_GetPackedY(corner);
 	const int rx1 = rx0 + size->width - 1, ry1 = ry0 + size->height - 1;
-	int bestScore = 0;
+	const uint16 here = Tile_PackTile(u->o.position);
+	const int ux = Tile_GetPackedX(here), uy = Tile_GetPackedY(here);
+	int bestScore = -1;
 
-	s_landTarget = Tithe_StructureCentre(refinery);
-	s_parkPacked = 0;
-	s_pickupPacked = 0;
+	const MapInfo *mapInfo = &g_mapInfos[g_scenario.mapScale];
+	tile32 middle;
 
-	for (int y = ry0 - 12; y <= ry1 + 12; y++) {
-		for (int x = rx0 - 12; x <= rx1 + 12; x++) {
+	middle.x = (mapInfo->minX + mapInfo->sizeX / 2) * 256;
+	middle.y = (mapInfo->minY + mapInfo->sizeY / 2) * 256;
+
+	/* With no such ground, just off the refinery, on the side of the middle of the map. */
+	s_waitTarget = Tithe_StructureCentre(refinery);
+	s_waitTarget = Tile_MoveByDirectionUnbounded(s_waitTarget, Tile_GetDirection(s_waitTarget, middle), 4 * 256);
+
+	for (int y = ry0 - 8; y <= ry1 + 8; y++) {
+		for (int x = rx0 - 8; x <= rx1 + 8; x++) {
 			const int gapX = (x < rx0) ? rx0 - x : (x > rx1) ? x - rx1 : 0;
 			const int gapY = (y < ry0) ? ry0 - y : (y > ry1) ? y - ry1 : 0;
 
-			/* One free tile between the frigate's block and the refinery, at least. */
 			if (gapX < 3 && gapY < 3)
 				continue;
 
@@ -312,122 +347,49 @@ Tithe_PlanLanding(const Structure *refinery)
 			if (!block)
 				continue;
 
-			const int score = (gapX > gapY ? gapX : gapY) * 100 + gapX + gapY;
+			/* Of those as near, the one it reaches first. */
+			const int score = (gapX > gapY ? gapX : gapY) * 10000 + (x - ux) * (x - ux) + (y - uy) * (y - uy);
 
-			if (s_parkPacked == 0 || score < bestScore) {
-				s_parkPacked = Tile_PackXY(x, y);
+			if (bestScore < 0 || score < bestScore) {
+				s_waitTarget = Tile_Center(Tile_UnpackTile(Tile_PackXY(x, y)));
 				bestScore = score;
 			}
 		}
 	}
 
-	if (s_parkPacked == 0)
-		return;
+	s_waits = true;
 
-	s_landTarget = Tile_Center(Tile_UnpackTile(s_parkPacked));
-
-	const int px = Tile_GetPackedX(s_parkPacked), py = Tile_GetPackedY(s_parkPacked);
-	int bestDistance = 0;
-
-	for (int y = ry0 - 1; y <= ry1 + 1; y++) {
-		for (int x = rx0 - 1; x <= rx1 + 1; x++) {
-			if ((x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1) || !Tithe_IsOpenGround(x, y))
-				continue;
-
-			const int distance = (x - px) * (x - px) + (y - py) * (y - py);
-
-			if (s_pickupPacked == 0 || distance < bestDistance) {
-				s_pickupPacked = Tile_PackXY(x, y);
-				bestDistance = distance;
-			}
-		}
-	}
-
-	Tithe_Log("park tile %d,%d, pickup tile %d,%d", px, py,
-			s_pickupPacked ? (int)Tile_GetPackedX(s_pickupPacked) : -1, s_pickupPacked ? (int)Tile_GetPackedY(s_pickupPacked) : -1);
+	if (s_leaveAt == 0)
+		s_leaveAt = g_timerGame + (int64_t)WAIT_SECONDS * TICKS_PER_SECOND;
 }
 
-static Unit *
-Tithe_GetTank(void)
+/* The refinery is kept for the frigate as it is for a harvester on its way: they are linked. */
+static bool
+Tithe_Holds(const Unit *u, const Structure *s)
 {
-	if (s_tankIndex == UNIT_INDEX_INVALID)
+	return s->o.linkedID == 0xFF
+		&& s->o.script.variables[4] == Tools_Index_Encode(u->o.index, IT_UNIT)
+		&& u->o.script.variables[4] == Tools_Index_Encode(s->o.index, IT_STRUCTURE);
+}
+
+/* Takes a free refinery, or gives NULL. */
+static Structure *
+Tithe_Claim(Unit *u)
+{
+	Structure *s = Tithe_FindRefinery(true);
+
+	if (s == NULL)
 		return NULL;
 
-	Unit *u = Unit_Get_ByIndex(s_tankIndex);
+	Object_Script_Variable4_Link(Tools_Index_Encode(u->o.index, IT_UNIT), Tools_Index_Encode(s->o.index, IT_STRUCTURE));
 
-	if (!u->o.flags.s.used || u->o.type != UNIT_TANK || u->o.houseID != TITHE_HOUSE)
+	if (!Tithe_Holds(u, s))
 		return NULL;
 
-	return u;
-}
-
-/* A tank with no gun, flown in and driven by the Sardaukar alone. */
-static void
-Tithe_OrderTank(Unit *tank, uint16 packed)
-{
-	Unit_Server_SetAction(tank, ACTION_MOVE);
-	tank->targetMove = Tools_Index_Encode(packed, IT_TILE);
-	tank->targetAttack = 0;
-	tank->fireDelay = 0xFFFF;   /* Never ready to fire. */
-}
-
-/* Sets the tank down next to the frigate and sends it to the refinery. */
-static void
-Tithe_UnloadTank(void)
-{
-	s_tankIndex = UNIT_INDEX_INVALID;
-	s_tankPhase = TANK_NONE;
-
-	if (s_pickupPacked == 0)
-		return;
-
-	const int px = Tile_GetPackedX(s_parkPacked), py = Tile_GetPackedY(s_parkPacked);
-	const int tx = Tile_GetPackedX(s_pickupPacked), ty = Tile_GetPackedY(s_pickupPacked);
-	int bestDistance = 0;
-	int bx = -1, by = -1;
-
-	for (int k = 0; k < 9; k++) {
-		const int x = px + k % 3 - 1, y = py + k / 3 - 1;
-
-		if (k == 4 || !Tithe_IsOpenGround(x, y))
-			continue;
-
-		const int distance = (x - tx) * (x - tx) + (y - ty) * (y - ty);
-
-		if (bx < 0 || distance < bestDistance) {
-			bx = x; by = y;
-			bestDistance = distance;
-		}
-	}
-
-	if (bx < 0)
-		return;
-
-	const tile32 spot = Tile_Center(Tile_UnpackTile(Tile_PackXY(bx, by)));
-	Unit *tank = Unit_Create(UNIT_INDEX_INVALID, UNIT_TANK, TITHE_HOUSE, spot, Tile_GetDirection(spot, Tile_Center(Tile_UnpackTile(s_pickupPacked))));
-
-	if (tank == NULL)
-		return;
-
-	tank->o.seenByHouses = 0xFF;
-	tank->aiSquad = SQUADID_INVALID;
-	Tithe_OrderTank(tank, s_pickupPacked);
-
-	s_tankIndex = tank->o.index;
-	s_tankPhase = TANK_OUT;
-	Tithe_Log("tank out");
-}
-
-static void
-Tithe_RemoveTank(void)
-{
-	Unit *tank = Tithe_GetTank();
-
-	if (tank != NULL)
-		Unit_Remove(tank);
-
-	s_tankIndex = UNIT_INDEX_INVALID;
-	s_tankPhase = TANK_NONE;
+	s_refineryIndex = s->o.index;
+	s_lined = false;
+	Tithe_Log("took refinery %d", (int)s->o.index);
+	return s;
 }
 
 /* A free spot near the player's base for the reinforcements, or 0. */
@@ -560,12 +522,13 @@ Tithe_RollCredits(void)
 static void
 Tithe_Finish(void)
 {
-	/* A tank that is left behind is of no use to anyone. */
-	Tithe_RemoveTank();
-
 	s_state = TITHE_IDLE;
 	s_frigateIndex = UNIT_INDEX_INVALID;
 	s_refineryIndex = STRUCTURE_INDEX_INVALID;
+	s_waits = false;
+	s_turning = false;
+	s_lined = false;
+	s_leaveAt = 0;
 
 	Tithe_RollCredits();
 }
@@ -583,6 +546,8 @@ Tithe_Reset(void)
 	s_scenarioStart = g_tickScenarioStart;
 	s_scheduleBase = g_debugTestTithe ? g_timerGame : g_tickScenarioStart;
 	s_pickup = 0;
+	while (Tithe_PickupTime(s_pickup) < g_timerGame)   /* A loaded game: those are past. */
+		s_pickup++;
 	s_nextArrival = Tithe_PickupTime(s_pickup);
 	s_nextTry = 0;
 	s_nextStep = 0;
@@ -596,8 +561,7 @@ static bool
 Tithe_Launch(Structure *refinery)
 {
 	const uint16 edge = Map_Server_FindLocationTile(Tools_Random_256() & 3, TITHE_HOUSE);
-	Tithe_PlanLanding(refinery);
-	const tile32 target = s_landTarget;
+	const tile32 target = Tithe_LineUp(refinery);
 
 	if (edge == 0 || Tithe_GetHouse() == NULL)
 		return false;
@@ -632,17 +596,37 @@ Tithe_Launch(Structure *refinery)
 	return true;
 }
 
+/* A frigate from a saved game that this knows nothing of, or one of a tax now switched off, would
+ * hang there and keep its refinery for ever.
+ */
+static void
+Tithe_RemoveStrays(void)
+{
+	if (g_host_type != HOSTTYPE_NONE || g_playerHouseID == TITHE_HOUSE || House_IsHuman(TITHE_HOUSE))
+		return;
+
+	for (uint16 i = 1; i <= 10; i++) {
+		Unit *u = Unit_Get_ByIndex(i);
+
+		if (u->o.flags.s.used && u->o.type == UNIT_FRIGATE && u->o.houseID == TITHE_HOUSE)
+			Unit_Remove(u);
+	}
+}
+
 static void
 Tithe_Depart(Unit *u)
 {
+	Object_Script_Variable4_Clear(&u->o);
+	s_turning = false;
+
 	const MapInfo *mapInfo = &g_mapInfos[g_scenario.mapScale];
 	tile32 centre;
 
-	/* Away from the middle, the shortest way off the map. */
+	/* From the pad straight on, the way it faces.  Otherwise away from the middle, the shortest way off the map. */
 	centre.x = (mapInfo->minX + mapInfo->sizeX / 2) * 256;
 	centre.y = (mapInfo->minY + mapInfo->sizeY / 2) * 256;
 
-	const uint8 away = Tile_GetDirection(centre, u->o.position);
+	const uint8 away = (s_state == TITHE_LANDED) ? (uint8)PAD_FACING : Tile_GetDirection(centre, u->o.position);
 
 	s_state = TITHE_LEAVING;
 	u->targetMove = 0;
@@ -651,6 +635,7 @@ Tithe_Depart(Unit *u)
 	Unit_SetSpeed(u, 255);
 }
 
+/* At the edge of the map that it is flying to. */
 static bool
 Tithe_NearEdge(const Unit *u)
 {
@@ -658,8 +643,53 @@ Tithe_NearEdge(const Unit *u)
 	const uint16 packed = Tile_PackTile(u->o.position);
 	const int x = Tile_GetPackedX(packed), y = Tile_GetPackedY(packed);
 
-	return x <= mapInfo->minX + 1 || y <= mapInfo->minY + 1
-		|| x >= mapInfo->minX + mapInfo->sizeX - 2 || y >= mapInfo->minY + mapInfo->sizeY - 2;
+	const uint8 facing = (uint8)u->orientation[0].current;
+	const bool up = (facing < 60 || facing > 196), down = (68 < facing && facing < 188);
+	const bool right = (4 < facing && facing < 124), left = (132 < facing && facing < 252);
+
+	return (left && x <= mapInfo->minX + 1) || (up && y <= mapInfo->minY + 1)
+		|| (right && x >= mapInfo->minX + mapInfo->sizeX - 2) || (down && y >= mapInfo->minY + mapInfo->sizeY - 2);
+}
+
+static void
+Tithe_Stop(Unit *u)
+{
+	u->currentDestination.x = 0;
+	u->currentDestination.y = 0;
+	Unit_SetSpeed(u, 0);
+}
+
+static void
+Tithe_TakeCredits(House *player)
+{
+	player->credits -= TITHE_CREDITS;
+	s_misses = 0;
+	GUI_DisplayText("The Sardaukar have taken their %d credits.", 2, TITHE_CREDITS);
+	Tithe_Log("paid, credits=%d", (int)player->credits);
+}
+
+/* The refinery it is coming for, or another when that is gone.  With none left it goes home: NULL. */
+static Structure *
+Tithe_CheckRefinery(Unit *u)
+{
+	Structure *s = (s_refineryIndex == STRUCTURE_INDEX_INVALID) ? NULL : Structure_Get_ByIndex(s_refineryIndex);
+
+	if (s != NULL && s->o.flags.s.used && s->o.type == STRUCTURE_REFINERY && s->o.houseID == g_playerHouseID)
+		return s;
+
+	Object_Script_Variable4_Clear(&u->o);
+	s = Tithe_FindRefinery(false);
+
+	if (s == NULL) {
+		Tithe_Log("no refinery left, leaving");
+		Tithe_Depart(u);
+		return NULL;
+	}
+
+	s_refineryIndex = s->o.index;
+	s_waits = false;
+	s_state = TITHE_INBOUND;
+	return s;
 }
 
 static void
@@ -682,158 +712,128 @@ Tithe_Step(void)
 
 	switch (s_state) {
 		case TITHE_INBOUND: {
-			Structure *s = (s_refineryIndex == STRUCTURE_INDEX_INVALID) ? NULL : Structure_Get_ByIndex(s_refineryIndex);
+			Structure *s = Tithe_CheckRefinery(u);
 
-			if (s == NULL || !s->o.flags.s.used || s->o.type != s_landType || s->o.houseID != g_playerHouseID) {
-				/* The refinery is gone, so find another, or go home. */
-				s = Tithe_FindRefinery();
+			if (s == NULL)
+				return;
 
-				if (s == NULL) {
-					Tithe_Log("no refinery left, leaving");
-					Tithe_Depart(u);
-					return;
+			const tile32 centre = Tithe_LineUp(s);
+
+			if (!Tithe_Holds(u, s) && (s_waits || Tile_GetDistance(u->o.position, centre) < APPROACH_DISTANCE)) {
+				Structure *mine = (player->credits >= TITHE_CREDITS) ? Tithe_Claim(u) : NULL;
+
+				if (mine != NULL) {
+					s = mine;
+				} else if (!s_waits) {
+					Tithe_PlanWaiting(u, s);
 				}
-
-				s_refineryIndex = s->o.index;
-				Tithe_PlanLanding(s);
 			}
 
-			const tile32 target = s_landTarget;
+			const bool lands = Tithe_Holds(u, s);
 
+			if (!lands)
+				s_lined = s_turning = false;
+
+			/* Above the pad, turning to face the way a harvester parks. */
+			if (s_turning) {
+				if (u->orientation[0].speed != 0)
+					break;
+				s_turning = false;
+				s_lined = true;
+			}
+
+			const tile32 target = s_lined ? Tithe_Pad(s) : (lands || !s_waits) ? Tithe_LineUp(s) : s_waitTarget;
+			const uint16 distance = Tile_GetDistance(u->o.position, target);
+			const uint8 speed = (distance < LANDING_DISTANCE) ? 100 : 255;
+
+			/* A straight line there, slowing down at the end. */
 			u->currentDestination = target;
-			/* A straight line to the refinery, slowing down for the landing. */
-			Unit_SetOrientation(u, Tile_GetDirection(u->o.position, target), true, 0);
-			if (u->movingSpeed != ((Tile_GetDistance(u->o.position, target) < 1024) ? 100 : 255))
-				Unit_SetSpeed(u, (Tile_GetDistance(u->o.position, target) < 1024) ? 100 : 255);
+			Unit_SetOrientation(u, s_lined ? PAD_FACING : Tile_GetDirection(u->o.position, target), true, 0);
+			if (u->movingSpeed != speed || u->speed == 0)   /* movingSpeed stays as it was in a stop. */
+				Unit_SetSpeed(u, speed);
 
-			if (g_debugTestTithe && g_timerGame % 300 == 0)
-				Tithe_Log("inbound pos=%d,%d dest=%d,%d dist=%d rem=%d ms=%d speed=%d spt=%d orient=%d/%d", (int)u->o.position.x, (int)u->o.position.y, (int)target.x, (int)target.y, (int)Tile_GetDistance(u->o.position, target), (int)u->speedRemainder, (int)u->movingSpeed, (int)u->speed, (int)u->speedPerTick, (int)u->orientation[0].current, (int)u->orientation[0].target);
+			if (distance >= 64)
+				break;
 
-			if (Tile_GetDistance(u->o.position, target) < 64) {
+			u->o.position = target;
+			Tithe_Stop(u);
+
+			if (lands && !s_lined) {
+				s_turning = true;
+				Unit_SetOrientation(u, PAD_FACING, false, 0);
+			} else if (lands) {
 				s_state = TITHE_LANDED;
-				s_leaveAt = g_timerGame + (int64_t)WAIT_SECONDS * TICKS_PER_SECOND;
-				u->o.position = target;
-				u->currentDestination.x = 0;
-				u->currentDestination.y = 0;
-				Unit_SetSpeed(u, 0);
-				s_paid = false;
-
-				Tithe_UnloadTank();
-
-				GUI_DisplayText("A Sardaukar frigate has landed. It wants %d credits.", 3, TITHE_CREDITS);
-				Tithe_Log("landed, credits=%d", (int)player->credits);
+				s_collectAt = g_timerGame + COLLECT_SECONDS * TICKS_PER_SECOND;
+				GUI_DisplayText("A Sardaukar frigate has landed to take its %d credits.", 3, TITHE_CREDITS);
+				Tithe_Log("landed on refinery %d, credits=%d", (int)s->o.index, (int)player->credits);
+			} else {
+				s_state = TITHE_WAITING;
+				if (player->credits >= TITHE_CREDITS)
+					GUI_DisplayText("The Sardaukar frigate is waiting for a free refinery.", 2);
+				else
+					GUI_DisplayText("The Sardaukar frigate is waiting for its %d credits.", 3, TITHE_CREDITS);
+				Tithe_Log("waiting, credits=%d", (int)player->credits);
 			}
 			break;
 		}
 
-		case TITHE_LANDED: {
-			Unit *tank = Tithe_GetTank();
+		case TITHE_WAITING: {
+			Structure *s = Tithe_CheckRefinery(u);
 
-			if (g_debugTestTithe && s_visits > 1 && s_punishments == 0)
-				player->credits = 0;
+			if (s == NULL)
+				return;
 
-			/* With no tank, the frigate takes the money from where it sits. */
-			if (s_tankPhase == TANK_NONE && s_tankIndex == UNIT_INDEX_INVALID && !s_paid && s_pickupPacked == 0) {
-				if (player->credits >= TITHE_CREDITS) {
-					player->credits -= TITHE_CREDITS;
-					s_misses = 0;
-					s_paid = true;
-					GUI_DisplayText("The Sardaukar have taken their %d credits.", 2, TITHE_CREDITS);
-					Tithe_Log("paid, credits=%d", (int)player->credits);
-					Tithe_Depart(u);
-				} else if (g_timerGame >= s_leaveAt) {
-					s_misses++;
-					if (s_misses >= TITHE_MAX_MISSES) {
-						s_misses = 0;
-						Tithe_Punish();
-					} else {
-						GUI_DisplayText("No spice tax! The Sardaukar are angry (%d of %d).", 3, s_misses, TITHE_MAX_MISSES);
-					}
-					Tithe_Depart(u);
+			if (s_turning && Tithe_Holds(u, s)) {
+				if (u->orientation[0].speed == 0) {
+					s_turning = false;
+					s_state = TITHE_INBOUND;
 				}
 				break;
 			}
+			s_turning = false;
 
-			if (s_tankPhase != TANK_NONE && tank == NULL) {
-				/* Destroyed on its errand: the frigate goes without it, and nothing is held against the player. */
-				GUI_DisplayText("The Sardaukar tax collector was destroyed.", 2);
-				Tithe_Log("tank lost");
-				s_tankPhase = TANK_NONE;
-				s_tankIndex = UNIT_INDEX_INVALID;
-				Tithe_Depart(u);
+			if (player->credits >= TITHE_CREDITS && (s = Tithe_Claim(u)) != NULL) {
+				s_turning = true;
+				Unit_SetOrientation(u, Tile_GetDirection(u->o.position, Tithe_LineUp(s)), false, 0);
 				break;
 			}
 
-			if (s_tankPhase == TANK_NONE) {
-				/* The tank could not be put down: give up on this visit. */
-				Tithe_Log("no tank, leaving");
-				Tithe_Depart(u);
+			if (g_timerGame < s_leaveAt)
+				break;
+
+			if (player->credits >= TITHE_CREDITS) {
+				/* The money is there, only the refineries were busy all the time: it takes it from here. */
+				Tithe_TakeCredits(player);
+			} else if (++s_misses >= TITHE_MAX_MISSES) {
+				s_misses = 0;
+				Tithe_Log("missed %d in a row", TITHE_MAX_MISSES);
+				Tithe_Punish();
+			} else {
+				GUI_DisplayText("No spice tax! The Sardaukar are angry (%d of %d).", 3, s_misses, TITHE_MAX_MISSES);
+				Tithe_Log("missed %d of %d", s_misses, TITHE_MAX_MISSES);
+			}
+
+			Tithe_Depart(u);
+			break;
+		}
+
+		case TITHE_LANDED: {
+			Structure *s = Tithe_CheckRefinery(u);
+
+			if (s == NULL)
+				return;
+
+			if (!Tithe_Holds(u, s) || player->credits < TITHE_CREDITS) {
+				/* A harvester was sent in, the refinery is gone, or the money was spent: off again, to wait. */
+				Tithe_Log("lifts off to wait, credits=%d", (int)player->credits);
+				Object_Script_Variable4_Clear(&u->o);
+				Tithe_PlanWaiting(u, s);
+				s_state = TITHE_INBOUND;
 				break;
 			}
 
-			/* The tank has no gun, and the AI must not give it one's worth of ideas. */
-			tank->fireDelay = 0xFFFF;
-			tank->targetAttack = 0;
-
-			const tile32 pickup = Tile_Center(Tile_UnpackTile(s_pickupPacked));
-			const tile32 park = Tile_Center(Tile_UnpackTile(s_parkPacked));
-
-			switch (s_tankPhase) {
-				case TANK_OUT:
-					if (Tile_GetDistance(tank->o.position, pickup) < 200) {
-						s_tankPhase = TANK_WAIT;
-						Tithe_Log("tank at the refinery, credits=%d", (int)player->credits);
-					} else if (tank->targetMove == 0) {
-						Tithe_OrderTank(tank, s_pickupPacked);   /* Stopped short: try again. */
-					}
-					break;
-
-				case TANK_WAIT:
-					if (player->credits >= TITHE_CREDITS) {
-						player->credits -= TITHE_CREDITS;
-						s_misses = 0;
-						s_paid = true;
-
-						GUI_DisplayText("The Sardaukar have taken their %d credits.", 2, TITHE_CREDITS);
-						Tithe_Log("paid, credits=%d", (int)player->credits);
-						s_tankPhase = TANK_BACK;
-						Tithe_OrderTank(tank, s_parkPacked);
-					} else if (g_timerGame >= s_leaveAt) {
-						s_misses++;
-
-						if (s_misses >= TITHE_MAX_MISSES) {
-							s_misses = 0;
-							Tithe_Log("missed %d in a row", TITHE_MAX_MISSES);
-							Tithe_Punish();
-						} else {
-							GUI_DisplayText("No spice tax! The Sardaukar are angry (%d of %d).", 3, s_misses, TITHE_MAX_MISSES);
-							Tithe_Log("missed %d of %d", s_misses, TITHE_MAX_MISSES);
-						}
-
-						s_tankPhase = TANK_BACK;
-						Tithe_OrderTank(tank, s_parkPacked);
-					}
-					break;
-
-				case TANK_BACK:
-					if (Tile_GetDistance(tank->o.position, park) < 300) {
-						/* On board. */
-						Tithe_Log("tank aboard");
-						Tithe_RemoveTank();
-						Tithe_Depart(u);
-					} else if (tank->targetMove == 0) {
-						Tithe_OrderTank(tank, s_parkPacked);
-					}
-					break;
-
-				case TANK_NONE:
-					break;
-			}
-
-			/* A tank that cannot get back is left, so the frigate does not wait for ever. */
-			if (g_timerGame > s_leaveAt + 45 * TICKS_PER_SECOND && s_state == TITHE_LANDED) {
-				Tithe_Log("tank stuck, leaving without it");
-				Tithe_RemoveTank();
+			if (g_timerGame >= s_collectAt) {
+				Tithe_TakeCredits(player);
 				Tithe_Depart(u);
 			}
 			break;
@@ -849,6 +849,69 @@ Tithe_Step(void)
 
 		case TITHE_IDLE:
 			break;
+	}
+}
+
+/* For --test-tithe: a refinery with a harvester that goes in and out, and later no money. */
+static void
+Tithe_TestSetup(void)
+{
+	static bool s_built = false;
+	static int64_t s_nextVisit = 0;
+	PoolFindStruct find;
+
+	if (!s_built) {
+		const Structure *yard = Structure_FindFirst(&find, g_playerHouseID, STRUCTURE_CONSTRUCTION_YARD);
+		const uint16 at = (yard == NULL) ? 0 : Tile_PackTile(yard->o.position);
+		Structure *s = Tithe_FindRefinery(false);
+
+		s_built = true;
+		g_validateStrictIfZero++;
+		for (int y = -6; y <= 6 && s == NULL && at != 0; y++) {
+			for (int x = -6; x <= 6 && s == NULL; x++) {
+				bool open = true;
+
+				for (int k = 0; k < 20 && open; k++)
+					open = Tithe_IsOpenGround(Tile_GetPackedX(at) + x + k % 5 - 1, Tile_GetPackedY(at) + y + k / 5 - 1);
+
+				if (open)
+					s = Structure_Create(STRUCTURE_INDEX_INVALID, STRUCTURE_REFINERY, g_playerHouseID, at + y * 64 + x);
+			}
+		}
+		g_validateStrictIfZero--;
+		Tithe_Log("test refinery %d", (s == NULL) ? -1 : (int)s->o.index);
+
+		if (s != NULL)
+			Structure_Server_SetState(s, STRUCTURE_STATE_IDLE);
+		House_Get_ByIndex(g_playerHouseID)->credits = 1000;
+	}
+
+	/* A full harvester goes in just before the second visit, and the frigate has to wait for it. */
+	if (s_visits == 2 && s_nextVisit == 0) {
+		Structure *s = Tithe_FindRefinery(true);
+
+		if (s != NULL) {
+			g_validateStrictIfZero++;
+			Unit *h = Unit_Create(UNIT_INDEX_INVALID, UNIT_HARVESTER, g_playerHouseID, Tile_UnpackTile(Tile_PackTile(s->o.position) - 64), 0);
+			g_validateStrictIfZero--;
+
+			s_nextVisit = 1;
+			if (h != NULL) {
+				h->amount = 40;
+				Unit_EnterStructure(h, s);
+				Tithe_Log("harvester went in, state=%d", (int)s->state);
+			}
+		}
+	}
+
+	if (s_visits > 2 && s_punishments == 0)
+		House_Get_ByIndex(g_playerHouseID)->credits = 0;
+
+	if (s_state == TITHE_LANDED) {
+		const Structure *s = Structure_Get_ByIndex(s_refineryIndex);
+
+		if (s->o.linkedID != 0xFF)
+			Tithe_Log("FAILED: on a refinery with a harvester inside");
 	}
 }
 
@@ -876,6 +939,10 @@ Tithe_Tick(void)
 	}
 
 	if (!Tithe_Enabled()) {
+		if (s_state != TITHE_IDLE) {
+			Tithe_RemoveStrays();
+			Tithe_Finish();
+		}
 		if (g_debugTestTithe && g_timerGame % 600 == 0)
 			Tithe_Log("disabled: host=%d player=%d human=%d allied=%d", (int)g_host_type, (int)g_playerHouseID,
 					(int)House_IsHuman(TITHE_HOUSE), (int)House_AreAllied(TITHE_HOUSE, g_playerHouseID));
@@ -887,16 +954,16 @@ Tithe_Tick(void)
 
 	Tithe_SendPending();
 
+	if (g_debugTestTithe)
+		Tithe_TestSetup();
+
 	if (s_state == TITHE_IDLE) {
+		Tithe_RemoveStrays();
+
 		if (g_timerGame < s_nextArrival || g_timerGame < s_nextTry)
 			return;
 
-		Structure *refinery = Tithe_FindRefinery();
-
-		if (refinery == NULL && g_debugTestTithe) {
-			s_landType = STRUCTURE_CONSTRUCTION_YARD;
-			refinery = Tithe_FindRefinery();
-		}
+		Structure *refinery = Tithe_FindRefinery(false);
 
 		if (refinery == NULL) {
 			/* Nothing to land on. Try the next time. */
@@ -924,8 +991,10 @@ Tithe_Tick(void)
 	if (g_timerGame < s_nextStep)
 		return;
 
-	/* Landing needs a close watch, as the frigate moves several steps in 15 ticks. */
-	s_nextStep = g_timerGame + (s_state == TITHE_INBOUND ? 1 : 15);
+	/* Landing needs a close watch, as the frigate moves several steps in 15 ticks, and so does
+	 * waiting, to be there before the next harvester.
+	 */
+	s_nextStep = g_timerGame + ((s_state == TITHE_INBOUND || s_state == TITHE_WAITING) ? 1 : 15);
 	Tithe_Step();
 }
 
@@ -937,7 +1006,7 @@ Tithe_GetPickups(int64_t *when, int max, int64_t horizon, bool *visiting)
 	if (!Tithe_Enabled() || s_scenarioStart != g_tickScenarioStart)
 		return 0;
 
-	*visiting = (s_state == TITHE_INBOUND || s_state == TITHE_LANDED);
+	*visiting = (s_state == TITHE_INBOUND || s_state == TITHE_WAITING || s_state == TITHE_LANDED);
 
 	/* s_pickup has already moved on to the next one while the frigate is here. */
 	int n = 0;
@@ -963,7 +1032,7 @@ Tithe_GetStatus(int *credits, int *misses, bool *alert)
 		return false;
 
 	/* Red while the frigate is here, or once a tithe has been missed. */
-	*alert = (s_state == TITHE_INBOUND || s_state == TITHE_LANDED || s_misses > 0);
+	*alert = (s_state == TITHE_INBOUND || s_state == TITHE_WAITING || s_state == TITHE_LANDED || s_misses > 0);
 
 	*credits = TITHE_CREDITS;
 	*misses = s_misses;
@@ -971,9 +1040,32 @@ Tithe_GetStatus(int *credits, int *misses, bool *alert)
 	return true;
 }
 
-bool
-Tithe_IsCollectorTank(const Unit *u)
+enum HouseType
+Tithe_FrigateHouse(const Unit *u)
 {
-	return s_tankIndex != UNIT_INDEX_INVALID && u->o.index == s_tankIndex
-		&& u->o.type == UNIT_TANK && u->o.houseID == TITHE_HOUSE;
+	/* The one with an order for the starport is a trader's, whichever house has ordered. */
+	return Tithe_ControlsUnit(u) ? TITHE_HOUSE : HOUSE_MERCENARY;
+}
+
+float
+Tithe_GetThrust(const Unit *u)
+{
+	if (!Tithe_ControlsUnit(u))
+		return 0.0f;
+
+	if (s_state == TITHE_WAITING || s_turning)
+		return 1.0f;
+
+	if (s_state != TITHE_INBOUND)
+		return 0.0f;
+
+	/* Coming down: they come on as it slows. */
+	const int distance = Tile_GetDistance(u->o.position, u->currentDestination);
+
+	if (distance >= LANDING_DISTANCE)
+		return 0.0f;
+
+	const float near = (float)(LANDING_DISTANCE - distance) / (LANDING_DISTANCE / 3);
+
+	return (near > 1.0f) ? 1.0f : near;
 }

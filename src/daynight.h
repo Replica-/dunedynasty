@@ -10,7 +10,7 @@ extern float g_debugTimeOfDay;      /* From --time-of-day <0-1>: freezes the clo
 extern bool g_debugTestDayNight;    /* From --test-daynight: a screenshot after a few seconds, then quit. */
 
 /* One full day and night is this many seconds of game time. */
-#define DAYNIGHT_CYCLE_SECONDS (24 * 60)   /* 20% longer than 20 minutes. */
+#define DAYNIGHT_CYCLE_SECONDS 1728   /* 28.8 minutes: 20 minutes, made 20% longer twice.  The spice tax keeps to it too. */
 
 extern bool DayNight_Active(void);
 extern float DayNight_Phase(void);              /* 0 to 1 through the cycle. */

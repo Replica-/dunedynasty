@@ -38,10 +38,17 @@ enum PrimBlend {
 	PRIM_BLEND_ADDITIVE,
 	PRIM_BLEND_REPLACE,
 	PRIM_BLEND_PUNCH,
-	PRIM_BLEND_TINT
+	PRIM_BLEND_TINT,
+	PRIM_BLEND_MULTIPLY     /* Dyes what is there: white takes the colour, and black stays black. */
 };
 
 extern void Prim_SetBlend(enum PrimBlend mode);
+
+/* From here to Prim_EndSilhouettes, bitmaps only leave their shape in a layer, as black of this
+ * alpha.  Where they overlap it gets no darker.
+ */
+extern void Prim_BeginSilhouettes(unsigned char alpha);
+extern void Prim_EndSilhouettes(void);
 
 enum PrimLayer {
 	PRIM_LAYER_SHADOW,

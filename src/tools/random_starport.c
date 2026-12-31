@@ -7,6 +7,7 @@
 #include <assert.h>
 #include "random_starport.h"
 
+#include "../house.h"
 #include "../structure.h"
 #include "../timer/timer.h"
 #include "../unit.h"
@@ -133,9 +134,7 @@ Random_Starport_CalculateUnitPrice(enum UnitType unitType)
 			continue;
 
 		if (u == unitType) {
-			const ObjectInfo *oi = &g_table_unitInfo[u].o;
-
-			return Random_Starport_CalculatePrice(oi->buildCredits);
+			return Random_Starport_CalculatePrice(Unit_GetPrice(g_playerHouseID, u));
 		} else {
 			Random_Starport_Range(0, 6);
 			Random_Starport_Range(0, 6);

@@ -455,7 +455,8 @@ Viewport_GenericCommandCanAttack(uint16 packed, enum LandscapeType lst, bool vis
 
 	if (visible) {
 		const Unit *target_u = Unit_Get_ByPackedTile(packed);
-		if ((target_u != NULL) && (!House_AreAllied(g_playerHouseID, Unit_GetHouseID(target_u))))
+		if ((target_u != NULL) && (!House_AreAllied(g_playerHouseID, Unit_GetHouseID(target_u)))
+				&& !Unit_IsOffLimits(g_playerHouseID, target_u))
 			return true;
 	}
 
@@ -1672,7 +1673,17 @@ Viewport_DrawUnitTurret(const Unit *u, const UnitInfo *ui, int x, int y)
 		{-1, -3}, { 0, -3}, {-2, -4}, {1, -3}
 	};
 
-	uint8 orientation = Orientation_256To8(u->orientation[ui->o.flags.hasTurret ? 1 : 0].current);
+	/* Replica: one that turns by itself turns smoothly.  The nearest of its sprites is turned the
+	 * rest of the way about the middle of the dome.  A fixed one stays with the sprite of the body.
+	 */
+	const bool smooth = g_replicaMode && ui->o.flags.hasTurret
+		&& enhancement_smooth_unit_animation == SMOOTH_UNIT_ANIMATION_ENABLE;
+	const int orient256 = smooth
+		? Shape_SmoothOrientation(&u->orientation[1])
+		: u->orientation[ui->o.flags.hasTurret ? 1 : 0].current;
+	const int bodyX = x, bodyY = y;
+
+	uint8 orientation = Orientation_256To8((uint8)orient256);
 	enum ShapeID shapeID = ui->turretSpriteID + values_32A4[orientation][0];
 	uint16 spriteFlags = values_32A4[orientation][1];
 
@@ -1702,6 +1713,26 @@ Viewport_DrawUnitTurret(const Unit *u, const UnitInfo *ui, int x, int y)
 	/* Back from where it points, in whole pixels like the sprites. */
 	const float kick = 2.4f * Unit_TurretKick(u);
 
+	if (smooth) {
+		/* Seen from the middle of the dome, how many degrees the barrel of each sprite is off the
+		 * way it stands for.  Between two of them it goes evenly from the one to the other, or the
+		 * barrel would jump where the next sprite takes over.
+		 */
+		static const float tankOff[8] = { 4, 0, 10, 10, 0, -4, -10, 1 };
+		static const float siegeOff[8] = { -4, -7, -7, 6, 2, -6, 7, -1 };
+		const bool siege = (ui->turretSpriteID == 0x7E);
+		const float *off = siege ? siegeOff : tankOff;
+		const float up = siege ? 4.5f : 2.0f;       /* Where the dome is. */
+		const float a = orient256 * (2.0f * 3.14159265f / 256);
+		const int rest = (int8)(orient256 - orientation * 32);
+		const int next = (orientation + ((rest < 0) ? 7 : 1)) & 7;
+		const float turn = rest + (off[next] - off[orientation]) * (256.0f / 360.0f) * abs(rest) / 32.0f;
+
+		VideoA5_DrawShapeRotateAbout(shapeID, Unit_GetHouseID(u), bodyX - kick * sinf(a), bodyY - up + kick * cosf(a),
+				turn, bodyX - x, bodyY - y - up, spriteFlags & 0x3);
+		return;
+	}
+
 	if (kick > 0.0f) {
 		const float a = orientation * (2.0f * 3.14159265f / 8);
 
@@ -1730,8 +1761,9 @@ Viewport_UnitBodySprite(const Unit *u, uint16 *shapeID, int *flip)
 	}
 }
 
-void
-Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_effect)
+/* The sprite of a ground unit as it is now, and the flags to draw it with. */
+static void
+Viewport_GetUnitSprite(const Unit *u, uint16 *retIndex, uint16 *retFlags)
 {
 	const uint16 values_32C4[8][2] = {
 		{0, 0}, {1, 0}, {1, 0}, {1, 0},
@@ -1740,29 +1772,10 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 
 	const uint16 values_334A[4] = {0, 1, 0, 2};
 
-	uint16 packed = Tile_PackTile(u->o.position);
-
-	if (g_mapVisible[packed].fogOverlayBits == 0xF)
-		return;
-
-	int x, y;
-
-	if (render_for_blur_effect) {
-		Map_IsPositionInViewport(u->o.position, &x, &y);
-
-		x -= windowX;
-		y -= windowY;
-	} else {
-		if (!Map_IsPositionInViewport(u->o.position, &x, &y))
-			return;
-	}
-
+	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
+	const uint8 orientation = Orientation_256To8(u->orientation[0].current);
 	uint16 s_spriteFlags = 0;
 	uint16 index;
-
-	const enum HouseType houseID = Unit_GetHouseID(u);
-	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
-	uint8 orientation = Orientation_256To8(u->orientation[0].current);
 
 	if (u->spriteOffset >= 0 || ui->destroyedSpriteID == 0) {
 		index = ui->groundSpriteID;
@@ -1796,6 +1809,57 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 		s_spriteFlags = 0;
 	}
 
+	*retIndex = index;
+	*retFlags = s_spriteFlags;
+}
+
+/* Only the shape of a ground unit, body and turret, for its shadow. */
+void
+Viewport_DrawUnitShape(const Unit *u, int x, int y)
+{
+	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
+	const bool drawTurret = (u->spriteOffset >= 0 && ui->turretSpriteID != 0xFFFF);
+	uint16 index, flags;
+
+	if (HDModels_DrawUnit(u, x, y, drawTurret, false))
+		return;
+
+	Viewport_GetUnitSprite(u, &index, &flags);
+	Shape_DrawRemap(index, Unit_GetHouseID(u), x, y, 0, flags | 0xA000);
+
+	if (drawTurret)
+		Viewport_DrawUnitTurret(u, ui, x, y);
+}
+
+void
+Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_effect)
+{
+	uint16 packed = Tile_PackTile(u->o.position);
+
+	if (g_mapVisible[packed].fogOverlayBits == 0xF)
+		return;
+
+	int x, y;
+
+	if (render_for_blur_effect) {
+		Map_IsPositionInViewport(u->o.position, &x, &y);
+
+		x -= windowX;
+		y -= windowY;
+	} else {
+		if (!Map_IsPositionInViewport(u->o.position, &x, &y))
+			return;
+	}
+
+	uint16 s_spriteFlags = 0;
+	uint16 index;
+
+	const enum HouseType houseID = Unit_GetHouseID(u);
+	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
+	uint8 orientation = Orientation_256To8(u->orientation[0].current);
+
+	Viewport_GetUnitSprite(u, &index, &s_spriteFlags);
+
 	if (u->o.type != UNIT_SANDWORM && u->o.flags.s.isHighlighted && u->blinkHouse == g_playerHouseID) s_spriteFlags |= 0x100;
 
 	bool isWobbling = true;
@@ -1813,7 +1877,7 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 		y += (int16)g_table_tilediff[0][u->wobbleIndex].y;
 	}
 
-	const bool drawTurret = (u->spriteOffset >= 0 && ui->turretSpriteID != 0xFFFF && !Tithe_IsCollectorTank(u));
+	const bool drawTurret = (u->spriteOffset >= 0 && ui->turretSpriteID != 0xFFFF);
 	const bool drawnHD = HDModels_DrawUnit(u, x, y, drawTurret, (s_spriteFlags & 0x300) == 0x100);
 
 	if (!drawnHD)
@@ -1871,6 +1935,126 @@ Viewport_DrawUnit(const Unit *u, int windowX, int windowY, bool render_for_blur_
 		Shape_Draw(SHAPE_CURSOR_TARGET, x, y, 0, 0x8000);
 	}
 #endif
+}
+
+/* Replica: what a carryall holds, when that is one unit and not several: they come in a crate. */
+static const Unit *
+Viewport_GetCargo(const Unit *u)
+{
+	if (!g_replicaMode || u->o.type != UNIT_CARRYALL || !u->o.flags.s.inTransport || u->o.linkedID == 0xFF)
+		return NULL;
+
+	const Unit *cargo = Unit_Get_ByIndex(u->o.linkedID);
+
+	if (!cargo->o.flags.s.used || cargo->o.linkedID != 0xFF || cargo->o.type == UNIT_SANDWORM)
+		return NULL;
+
+	return cargo;
+}
+
+/* The unit under a carryall, facing the way it is flown. */
+static void
+Viewport_DrawCargo(const Unit *carryall, const Unit *cargo, int x, int y)
+{
+	const uint16 values_32C4[8][2] = {
+		{0, 0}, {1, 0}, {1, 0}, {1, 0},
+		{2, 0}, {1, 1}, {1, 1}, {1, 1}
+	};
+
+	const UnitInfo *ui = &g_table_unitInfo[cargo->o.type];
+	const enum HouseType houseID = Unit_GetHouseID(cargo);
+	const uint8 orientation = Orientation_256To8(carryall->orientation[0].current);
+	const bool turret = (ui->turretSpriteID != 0xFFFF);
+	Unit shown = *cargo;
+
+	shown.orientation[0] = carryall->orientation[0];
+	shown.orientation[1] = carryall->orientation[0];
+	shown.spriteOffset = 0;
+
+	if (HDModels_DrawUnit(&shown, x, y, turret, false))
+		return;
+
+	/* Turned smoothly with the carryall: the sprites that point north, body and turret as one. */
+	if (enhancement_smooth_unit_animation == SMOOTH_UNIT_ANIMATION_ENABLE
+			&& (ui->displayMode == DISPLAYMODE_UNIT || ui->displayMode == DISPLAYMODE_ROCKET)) {
+		const int orient256 = Shape_SmoothOrientation(&carryall->orientation[0]);
+
+		VideoA5_DrawShapeRotateAbout(ui->groundSpriteID, houseID, x, y, orient256, 0.0f, 0.0f, 0);
+		if (turret) {
+			/* As in Viewport_DrawUnitTurret. */
+			const float up
+				= (ui->turretSpriteID == 0x8D) ? 2.0f       /* sonic tank */
+				: (ui->turretSpriteID == 0x92) ? 3.0f       /* rocket launcher */
+				: (ui->turretSpriteID == 0x7E) ? 5.0f       /* siege tank */
+				: (ui->turretSpriteID == 0x88) ? 4.0f       /* devastator */
+				: 0.0f;
+
+			VideoA5_DrawShapeRotateAbout(ui->turretSpriteID, houseID, x, y, orient256, 0.0f, up, 0);
+		}
+		return;
+	}
+
+	uint16 index = ui->groundSpriteID;
+	uint16 flags = 0;
+
+	switch (ui->displayMode) {
+		case DISPLAYMODE_UNIT:
+		case DISPLAYMODE_ROCKET:
+			index += values_32A4[orientation][0];
+			flags = values_32A4[orientation][1];
+			break;
+
+		case DISPLAYMODE_INFANTRY_3_FRAMES:
+			index += values_32C4[orientation][0] * 3;
+			flags = values_32C4[orientation][1];
+			break;
+
+		case DISPLAYMODE_INFANTRY_4_FRAMES:
+			index += values_32C4[orientation][0] * 4;
+			flags = values_32C4[orientation][1];
+			break;
+
+		default:
+			break;
+	}
+
+	Shape_DrawRemap(index, houseID, x, y, 0, flags | 0xA000);
+
+	if (turret)
+		Viewport_DrawUnitTurret(&shown, ui, x, y);
+}
+
+/* Replica: two stripes across the hull of a frigate, in the colour of whoever flies it.  They dye
+ * the plates between the ribs, so the ribs and the shading still show.
+ */
+static void
+Viewport_DrawFrigateStripes(const Unit *u, float x, float y, float angle, bool model)
+{
+	static const float plate[2] = { -4.5f, 3.5f };   /* Ahead of the middle. */
+	const float halfLength = 1.5f;
+	const float halfWidth = model ? 7.0f : 8.0f;
+	const float squash = model ? 0.766f : 1.0f;      /* The models are seen at an angle. */
+	const float fx = sinf(angle), fy = -cosf(angle) * squash;
+	const float length = sqrtf(fx * fx + fy * fy);
+	const float sx = -fy / length * halfWidth, sy = fx / length * halfWidth;
+	unsigned char ramp[7][3];
+
+	VideoA5_GetHouseRamp(Tithe_FrigateHouse(u), ramp);
+
+	const unsigned char *c = ramp[1];
+
+	Prim_SetBlend(PRIM_BLEND_MULTIPLY);
+
+	for (int i = 0; i < 2; i++) {
+		const float a = plate[i] - halfLength, b = plate[i] + halfLength;
+		const float x1 = x + fx * a, y1 = y + fy * a;
+		const float x2 = x + fx * b, y2 = y + fy * b;
+
+		Prim_FillTriangle_RGBA(x1 - sx, y1 - sy, x1 + sx, y1 + sy, x2 + sx, y2 + sy, c[0], c[1], c[2], 255);
+		Prim_FillTriangle_RGBA(x1 - sx, y1 - sy, x2 + sx, y2 + sy, x2 - sx, y2 - sy, c[0], c[1], c[2], 255);
+	}
+
+	Prim_SetBlend(PRIM_BLEND_NORMAL);
 }
 
 void
@@ -1948,15 +2132,31 @@ Viewport_DrawAirUnit(const Unit *u)
 	if (ui->flags.hasAnimationSet && u->o.flags.s.animationFlip)
 		index += 5;
 
-	if (u->o.type == UNIT_CARRYALL && u->o.flags.s.inTransport)
+	const int screenX = x + g_widgetProperties[WINDOWID_VIEWPORT].xBase;
+	const int screenY = y + g_widgetProperties[WINDOWID_VIEWPORT].yBase;
+	const float angle = (uint8)u->orientation[0].current * 2.0f * 3.14159265f / 256.0f;
+	const bool striped = (g_replicaMode && u->o.type == UNIT_FRIGATE);
+
+	/* The tax frigate on its thrusters, waiting or coming down. */
+	Explosion_DrawThrusters(screenX, screenY, angle, Tithe_GetThrust(u));
+
+	const Unit *cargo = Viewport_GetCargo(u);
+	const bool crate = (u->o.type == UNIT_CARRYALL && u->o.flags.s.inTransport && cargo == NULL);
+
+	if (crate)
 		index += 3;
+
+	if (cargo != NULL)
+		Viewport_DrawCargo(u, cargo, x, y + 8);      /* Hung a little lower, or the carryall would hide it. */
 
 	/* ENHANCEMENT -- Mimic the bug that caused carryall shadows to flicker. */
 	const int alpha = ((u->distanceToDestination & 0x1F) <= 0x1) ? 0x390 : 0x360;
 
-	if (HDModels_DrawAirUnit(u, x + g_widgetProperties[WINDOWID_VIEWPORT].xBase, y + g_widgetProperties[WINDOWID_VIEWPORT].yBase,
-			ui->o.flags.hasShadow ? (alpha & 0xFF) : 0))
+	if (HDModels_DrawAirUnit(u, screenX, screenY, ui->o.flags.hasShadow ? (alpha & 0xFF) : 0, crate)) {
+		if (striped)
+			Viewport_DrawFrigateStripes(u, screenX, screenY, angle, true);
 		return;
+	}
 
 	if (ui->o.flags.hasShadow) {
 
@@ -1975,6 +2175,12 @@ Viewport_DrawAirUnit(const Unit *u)
 		Shape_DrawRemapRotate(index, Unit_GetHouseID(u), x, y, &u->orientation[0], WINDOWID_VIEWPORT, (s_spriteFlags & 0x7FFF) | 0x2000);
 	} else {
 		Shape_DrawRemap(index, Unit_GetHouseID(u), x, y, WINDOWID_VIEWPORT, s_spriteFlags | 0x2000);
+	}
+
+	if (striped) {
+		/* The sprites are there for eight directions only, unless they are turned smoothly. */
+		Viewport_DrawFrigateStripes(u, screenX, screenY,
+				smooth_rotation ? angle : Orientation_256To8(u->orientation[0].current) * 3.14159265f / 4.0f, false);
 	}
 }
 

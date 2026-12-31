@@ -87,6 +87,9 @@ extern bool g_debugTestFire;    /* From --test-fire: fires and smoke, a screensh
  * flames, 0 to 1, are how much of each: the smoke can outlast the flames.
  */
 extern void Explosion_DrawFire(int x, int y, float smoke, float flames, uint32 seed);
+
+/* The thrusters of a ship that hovers, blowing down and out from under it.  Draw it before the ship. */
+extern void Explosion_DrawThrusters(int x, int y, float facing, float thrust);
 extern void Explosion_Tick(void);
 extern void Explosion_Draw(void);
 

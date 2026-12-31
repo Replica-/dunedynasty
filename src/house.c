@@ -24,6 +24,7 @@
 #include "pool/pool_house.h"
 #include "pool/pool_structure.h"
 #include "pool/pool_unit.h"
+#include "replicamode.h"
 #include "scenario.h"
 #include "string.h"
 #include "structure.h"
@@ -131,6 +132,8 @@ void GameLoop_House(void)
 
 	if (tickReinforcement) {
 		Unit *nu = NULL;
+		Unit *nuSoldiers = NULL;
+		uint16 soldiersLocation = 0;
 		int i;
 
 		for (i = 0; i < 17; i++) {
@@ -148,6 +151,16 @@ void GameLoop_House(void)
 			deployed   = false;
 
 			if (locationID >= 4) {
+				/* Replica: every vehicle has a carryall to itself, which shows it.  Only soldiers
+				 * of the same house, going to the same place, still share one, in its crate.
+				 */
+				if (g_replicaMode) {
+					const bool soldiers = (g_table_unitInfo[u->o.type].movementType == MOVEMENT_FOOT);
+
+					nu = (soldiers && nuSoldiers != NULL && nuSoldiers->o.houseID == u->o.houseID && soldiersLocation == locationID)
+						? nuSoldiers : NULL;
+				}
+
 				if (nu == NULL) {
 					nu = Unit_Create(UNIT_INDEX_INVALID, UNIT_CARRYALL, u->o.houseID, Tile_UnpackTile(Map_Server_FindLocationTile(Tools_Random_256() & 3, u->o.houseID)), 100);
 
@@ -158,6 +171,11 @@ void GameLoop_House(void)
 				}
 
 				if (nu != NULL) {
+					if (g_table_unitInfo[u->o.type].movementType == MOVEMENT_FOOT) {
+						nuSoldiers = nu;
+						soldiersLocation = locationID;
+					}
+
 					u->o.linkedID = nu->o.linkedID;
 					nu->o.linkedID = (uint8)u->o.index;
 					nu->o.flags.s.inTransport = true;

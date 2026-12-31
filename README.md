@@ -45,7 +45,7 @@ __Gameplay / AI__
 - Sandworms have less HP, move slower, prioritise harvesters when there are more than 3 on the map, and respawn elsewhere on the map when killed
 - Sandworms are nicer to AI opponents: they leave AI harvesters and units on area guard alone, and also any AI unit standing guard on ground you have not explored yet
 - No sandworms for the first two minutes of a mission: they wait under the sand, then come up where the mission put them
-- The sandworms a map starts with stay inactive under the sand until you explore the ground they are in (worms that arrive later in a mission are active at once)
+- The sandworms a map starts with stay inactive under the sand until you explore the ground they are in (worms that arrive later in a mission are active at once). Once you have two harvesters, one of those you have not found wakes up anyway, and the others follow one at a time, 5 to 10 minutes apart
 - Vehicles press tracks into the sand: faint ruts, clear in some places and hardly there in others, that slowly fill back in. Dunes they cross are pressed flat for a while
 - The smoke of damaged vehicles is different for each: its size, height, lean, curl and shade
 - New radio voices that act: ten soldiers, calm when picked and shouting when under fire, made with Qwen3-TTS (`scripts/make-radio-acted.py`). The Piper and Kokoro voices can still be picked in the options
@@ -57,14 +57,28 @@ __Gameplay / AI__
 - Sandworms move a little faster again (speed factor 7, up from 6), and carry straight on after a meal, with no rest or cooldown (it used to be almost three minutes), so they keep eating; they eat anything within a tile and a half (not only a unit exactly under them, which fast units like trikes and quads never allow a slow worm to be), and only hunt harvesters that are on the map and on sand (`--test-worm` runs an automated test and writes `worm_test.log`)
 - AI houses replace guards that were killed at their post: a factory builds the same unit type and sends it to take over guard duty there (not saved in savegames)
 - Death Hand rebalanced: 50 damage per blast instead of 200, over twice the radius, plus a toxic cloud, coloured by the house that fired the missile, that lingers for 10 seconds and damages ground units inside it every 2 seconds, and a tighter launch scatter (about 4 tiles off on average instead of 5.5); infantry caught in the blast or the cloud die instantly, and buildings take blast damage by distance like units do (`--test-deathhand` and `--test-deathhand-cy` run automated tests of it on units and on the construction yard, and write `deathhand_test.log`)
-- AI harvesters go for the spice nearest to one of their refineries, and keep away from spice within 14 tiles of the player's base unless nothing else is left (`--test-spice` plays a few minutes of a mission and writes the choices to `spice_test.log`)
+- Empty AI harvesters go for a rich field near one of their refineries and near themselves, apart from each other; once they have begun to fill up they go on with the spice around them. They keep away from spice within 14 tiles of the player's base unless nothing else is left (`--test-spice` plays a few minutes of a mission and writes the choices to `spice_test.log`)
 - A human player can only have one palace: it disappears from the construction yard's build list while you have one (placed or being built), and comes back if it is destroyed. AI houses are not limited.
 - Replica hard mode (the old Brutal AI) is always on: the settings option is a ticked, locked checkbox
-- AI production is as fast as the player's, and AI units cost about 91% of the normal price (instead of 80%)
+- AI production is as fast as the player's, and costs the AI the same as the player (it used to pay 80%)
 - Sandworms that can't reach their target (no movement for 12 seconds while not next to it) give up on it for a minute and pick another
 - When a player attacks an AI harvester, the nearest guards (up to 4) escort it until it reaches a refinery or is picked up by a carryall, then attack the base of the attacker; their posts are refilled by the guard replacement above
 - AI houses hold their attack for the first 3 minutes of a mission: units they build stay home on area guard and attack teams wait, then everything is released together
 - AI houses gather their vehicles in attack groups that go round your defences and come at the base from the side or from behind. A group starts at three vehicles in the first missions and grows to seven in the last, with up to two more when your army is stronger than theirs; one that can't fill up leaves with fewer, but at least two
+- From the fourth level on, a carryall brings you one extra unit a minute into the mission: the best one of the mission's first reinforcements (a tank at first, up to your house's special tank in the last mission)
+- A carryall shows the unit it carries, turning with it, and flies at half speed while it has a load. Each vehicle sent as reinforcement comes in a carryall of its own; only soldiers still share one, in a crate
+- The frigate that comes for the spice tax lands on a refinery to take it. While the refineries are busy, or you cannot pay, it hovers near by on its thrusters. It lines up above the pad, comes down where the harvesters park, facing as they do, and leaves straight on. Your units and turrets do not attack frigates
+- Frigates have stripes in the colour of who flies them: Sardaukar for the spice tax, Mercenary for starport orders
+- An enemy that is after your harvester is likely to turn on a unit of yours that hits it (75% for each hit)
+- Units cast shadows in the shape of their sprites (or 3D models), which move with the sun
+- Tank turrets turn smoothly with the sprites too
+- Quads and trikes see about 20% further than a tank
+- A harvester costs you 100 credits more than it costs the computer
+- Wear from the sand stops at half of a unit's hitpoints, and units no longer talk as if they were under attack because of it
+- Sandworms no longer dive out of sight as soon as their prey reaches rock: they go for something else or wander about, and only look for other sand after a minute, never while you are watching
+- At night the marks on a refinery's landing pad glow in the colour of its house while they flash
+- The wind of a sandstorm turns gradually
+- The game is built with compiler optimisation, and the ground is painted a few tiles at a time: a spice bloom could freeze the game for a second
 - Gun turrets on tanks kick back when they fire
 - Harvester counter and worm threat level in the top bar, next to the credits; the harvester count turns red above 3, and the worm threat shows `None`, `Low`, or `High` when worms are hunting your harvesters because you have too many
 - Fixed the sandworm harvester count, which iterated with the wrong search state
