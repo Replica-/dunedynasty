@@ -1191,6 +1191,9 @@ UnitAI_CountDefences(enum HouseType houseID, int x1, int y1, int x2, int y2)
 	return count;
 }
 
+/* How many of the attack groups come more or less straight at the base. */
+#define SQUAD_DIRECT_PERCENT 40
+
 static void
 UnitAI_SquadPlotWaypoints(AISquad *squad, Unit *unit, uint16 target_encoded)
 {
@@ -1208,11 +1211,15 @@ UnitAI_SquadPlotWaypoints(AISquad *squad, Unit *unit, uint16 target_encoded)
 
 	int best_score = INT_MAX;
 
-	/* Come at the base from the side or from behind.  Of the ways round it, take the one that
-	 * passes the fewest defences and fits on the map, with some chance to it so that the
-	 * player cannot tell which it will be.
+	/* Some come straight at the base, others from the side or from behind.  Of the ways to do
+	 * that, take the one that passes the fewest defences and fits on the map, with some chance
+	 * to it so that the player cannot tell which it will be.
 	 */
-	for (int planID = AISQUAD_FLANK_A; planID < NUM_AISQUAD_ATTACK_PLANS; planID++) {
+	const bool direct = (Tools_RandomLCG_Range(0, 99) < SQUAD_DIRECT_PERCENT);
+	const int first = direct ? AISQUAD_DIRECT_A : AISQUAD_FLANK_A;
+	const int end = direct ? AISQUAD_FLANK_A : NUM_AISQUAD_ATTACK_PLANS;
+
+	for (int planID = first; planID < end; planID++) {
 		const AISquadPlan *plan = &aisquad_attack_plan[planID];
 		const float distance[3] = { plan->distance1, plan->distance2, plan->distance3 };
 		const float angle[3] = { plan->angle1, plan->angle2, plan->angle3 };

@@ -45,11 +45,11 @@ bool g_debugTestTithe = false;
 #define TICKS_PER_SECOND 60
 
 #define TITHE_CREDITS (s_credits)
-#define TITHE_CREDITS_FIRST 50      /* The first mission. */
-#define TITHE_CREDITS_MAX 300       /* The eighth: the last that has a tax. */
+#define TITHE_CREDITS_FIRST 25      /* The first mission. */
+#define TITHE_CREDITS_MAX 150       /* The eighth: the last that has a tax. */
 
-/* The tax grows with the campaign: 50 credits in the first mission, up to 300 in
- * the eighth, in steps of ten.  (The ninth has none: see Tithe_Enabled.)
+/* The tax grows with the campaign: 25 credits in the first mission, up to 150 in
+ * the eighth, in steps of five.  (The ninth has none: see Tithe_Enabled.)
  */
 static int
 Tithe_Credits(void)
@@ -57,7 +57,7 @@ Tithe_Credits(void)
 	const int mission = (g_campaignID > 7) ? 7 : g_campaignID;     /* 0 to 7 */
 	const int credits = TITHE_CREDITS_FIRST + (TITHE_CREDITS_MAX - TITHE_CREDITS_FIRST) * mission / 7;
 
-	return (credits + 5) / 10 * 10;
+	return (credits + 2) / 5 * 5;
 }
 #define TITHE_LAST_CAMPAIGN_ID 8   /* g_campaignID counts the missions won: 8 while playing the ninth. */
 #define TITHE_MAX_MISSES 3
