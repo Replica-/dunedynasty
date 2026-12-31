@@ -425,9 +425,18 @@ Airwing_TestTick(void)
 	static tile32 s_testTarget;
 	PoolFindStruct find;
 
-	if (g_timerGame < next)
+	/* On a slow or busy computer the clock jumps ahead, but the units still
+	 * move only once a step (every 3 ticks): count what they had time for.
+	 */
+	static int64_t now = 0, last = -1;
+
+	if (last >= 0)
+		now += min(g_timerGame - last, 3);
+	last = g_timerGame;
+
+	if (now < next)
 		return;
-	next = g_timerGame + 120;
+	next = now + 120;
 
 	int n = 0;
 
@@ -437,13 +446,13 @@ Airwing_TestTick(void)
 		/* They start on patrol.  The first stays on it; the others are sent to hunt. */
 		if (patroller < 0)
 			patroller = u->o.index;
-		if (g_timerGame - g_tickScenarioStart < 200 && u->o.index != patroller && u->actionID != ACTION_HUNT) {
+		if (now < 200 && u->o.index != patroller && u->actionID != ACTION_HUNT) {
 			Airwing_Log("orni idx=%d started with action=%d, now sent to hunt", u->o.index, u->actionID);
 			Unit_Server_SetAction(u, ACTION_HUNT);
 		}
 
 		/* The patroller in view and selected (for the screenshot), and found by a click on it. */
-		if (u->o.index == patroller && g_timerGame - g_tickScenarioStart >= 600 && g_timerGame - g_tickScenarioStart < 720) {
+		if (u->o.index == patroller && now >= 600 && now < 720) {
 			Map_CentreViewport(u->o.position.x >> 4, u->o.position.y >> 4);
 
 			int ux, uy;
@@ -472,7 +481,7 @@ Airwing_TestTick(void)
 				u->targetAttack, u->targetMove, u->movingSpeed, u->o.hitpoints);
 
 		/* With nothing to shoot, the patroller stays by its post, slowly. */
-		const int64_t age = g_timerGame - g_tickScenarioStart;
+		const int64_t age = now;
 
 		/* At 30 s a hunter is told, as the player would, to attack an enemy building. */
 		if (u->o.index != patroller && age >= 1800 && s_testAttacker < 0) {
@@ -483,7 +492,7 @@ Airwing_TestTick(void)
 					continue;
 
 				s_testAttacker = u->o.index;
-				s_testOrdered = g_timerGame;
+				s_testOrdered = now;
 				u->o.hitpoints = g_table_unitInfo[u->o.type].o.hitpoints;   /* A fair test: it may have been hurt hunting. */
 				s_testTargetIndex = s->o.index;
 				s_testTargetHp = s->o.hitpoints;
@@ -498,7 +507,7 @@ Airwing_TestTick(void)
 			u->o.hitpoints = g_table_unitInfo[u->o.type].o.hitpoints;
 
 		/* It keeps to that target, and hurts it.  The order takes a moment to arrive. */
-		if (u->o.index == s_testAttacker && g_timerGame - s_testOrdered >= 100 && !s_testAttackDone) {
+		if (u->o.index == s_testAttacker && now - s_testOrdered >= 100 && !s_testAttackDone) {
 			const Structure *s = Structure_Get_ByIndex(s_testTargetIndex);
 			const bool alive = s != NULL && s->o.flags.s.used && !House_AreAllied(s->o.houseID, g_playerHouseID);
 			const uint16 want = Tools_Index_Encode(s_testTargetIndex, IT_STRUCTURE);
@@ -570,7 +579,7 @@ Airwing_TestTick(void)
 		}
 	}
 
-	if (g_timerGame - g_tickScenarioStart > 60 * 90) {
+	if (now > 60 * 90) {
 		Airwing_Log("finished: %d failures, click test %s, attack test %s", s_testFailures, s_testClicked ? "passed" : "not passed", s_testAttacked ? "passed" : "not passed");
 		exit(s_testFailures == 0 && s_testClicked && s_testArrived && s_testAttacked ? 0 : 1);
 	}
