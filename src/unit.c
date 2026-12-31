@@ -2982,8 +2982,9 @@ Unit_RefreshFog(enum TileUnveilCause cause, const Unit *unit, bool unveil)
 
 		if (DayNight_IsNight() && DayNight_VisionLimit() == 0 && ui->flags.isGroundUnit
 				&& ui->flags.isNormalUnit && ui->movementType != MOVEMENT_WINGER) {
-			const int length = (ui->movementType == MOVEMENT_FOOT) ? 2 : 3;
-			const uint8 facing = (uint8)unit->orientation[ui->o.flags.hasTurret ? 1 : 0].current;
+			const int length = ((ui->movementType == MOVEMENT_FOOT) ? 2 : 3)
+				+ (DayNight_RadarHelpsLights(Unit_GetHouseID(unit)) ? 1 : 0);
+			const uint8 facing = (uint8)unit->orientation[0].current;
 
 			for (int k = 2; k <= length; k++) {
 				const tile32 spot = Tile_MoveByDirectionUnbounded(unit->o.position, facing, k * 256);
@@ -4040,6 +4041,9 @@ Unit_CreateBullet(tile32 position, enum UnitType type, uint8 houseID, uint16 dam
 			bullet->o.hitpoints = damage;
 			bullet->currentDestination = tile;
 
+			if (type != UNIT_MISSILE_HOUSE)
+				DayNight_NoteMuzzleFlash(position, type != UNIT_MISSILE_TROOPER);
+
 			if (ui->flags.notAccurate) {
 				bullet->currentDestination = Tile_MoveByRandom(tile, (Tools_Random_256() & 0xF) != 0 ? Tile_GetDistance(position, tile) / 256 + 8 : Tools_Random_256() + 8, false);
 			}
@@ -4083,6 +4087,9 @@ Unit_CreateBullet(tile32 position, enum UnitType type, uint8 houseID, uint16 dam
 			bullet->o.hitpoints = damage;
 
 			if (damage > 15) bullet->o.flags.s.bulletIsBig = true;
+
+			if (type == UNIT_BULLET)
+				DayNight_NoteMuzzleFlash(t, damage > 15);
 
 			if (reveal) {
 				Tile_RemoveFogInRadius(houses, UNVEILCAUSE_BULLET_FIRED,

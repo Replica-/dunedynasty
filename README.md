@@ -4,7 +4,7 @@ __Assets not included__: this project does not come with the _Dune II_ game data
 
 ## Screenshots
 
-__Day and night__: the clock runs through dawn, day, dusk and night, with shadows by day, and headlights, tank turret beams and fires lighting the dark.
+__Day and night__: the clock runs through dawn, day, dusk and night, with shadows by day, and headlights, flashlights and fires lighting the dark.
 
 ![Day and night cycle: dawn, day, dusk and night](/docs/screenshot-daynight-cycle.png)
 
@@ -74,7 +74,9 @@ __Gameplay / AI__
 - An enemy that is after your harvester is likely to turn on a unit of yours that hits it (75% for each hit)
 - Units cast shadows in the shape of their sprites (or 3D models), which move with the sun
 - Tank turrets turn smoothly with the sprites too
-- At night a tank has a narrow beam from its turret and two headlights on its hull
+- At night each vehicle has one wide headlight beam in front of its hull, and foot soldiers carry flashlights
+- While your radar is on, the lights of your units reach 20% further at night, and show you more of what is ahead
+- At night every shot lights up the ground around the muzzle for a moment
 - Quads and trikes see about 20% further than a tank, and raider trikes further than any other unit
 - A harvester costs you 100 credits more than it costs the computer
 - Wear from the sand stops at half of a unit's hitpoints, and units no longer talk as if they were under attack because of it

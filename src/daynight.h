@@ -4,6 +4,7 @@
 #define DAYNIGHT_H
 
 #include <stdbool.h>
+#include "house.h"
 
 extern bool g_day_night;            /* Always on; no longer an option. */
 extern float g_debugTimeOfDay;      /* From --time-of-day <0-1>: freezes the clock.  Negative: normal. */
@@ -23,6 +24,9 @@ extern bool DayNight_IsNight(void);
  */
 extern int DayNight_VisionLimit(void);
 
+/* Replica mode: while the radar of a house is on, the lights of its units reach further. */
+extern bool DayNight_RadarHelpsLights(enum HouseType houseID);
+
 /* How far units and buildings see compared with the usual: a third further in daylight, shrinking
  * through dusk to well under what they usually see at night.  1 when there is no day and night.
  */
@@ -30,6 +34,9 @@ extern float DayNight_VisionScale(void);
 
 extern void DayNight_Tick(void);                /* Server logic: night turns fog of war on. */
 extern void DayNight_RestoreFog(void);          /* Gives back the player's own fog of war setting. */
+
+/* A gun or rocket fired here just now: it lights up the ground around the muzzle. */
+extern void DayNight_NoteMuzzleFlash(tile32 position, bool big);
 
 extern void DayNight_DrawShadows(void);         /* Viewport, after the tiles, before the units. */
 extern void DayNight_DrawDarkness(void);        /* Viewport, over everything, with the lights. */

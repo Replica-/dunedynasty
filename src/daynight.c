@@ -31,6 +31,7 @@
 #include "pool/pool_structure.h"
 #include "pool/pool_unit.h"
 #include "relief.h"
+#include "replicamode.h"
 #include "sandstorm.h"
 #include "sprites.h"
 #include "shape.h"
@@ -141,6 +142,17 @@ DayNight_VisionScale(void)
 		return 1.0f;
 
 	return 0.6f + (4.0f / 3.0f - 0.6f) * DayNight_Daylight();
+}
+
+bool
+DayNight_RadarHelpsLights(enum HouseType houseID)
+{
+	const House *h = (houseID < HOUSE_MAX) ? House_Get_ByIndex(houseID) : NULL;
+
+	/* The same as House_Client_UpdateRadarState, which only keeps track of the player's. */
+	return g_replicaMode && h != NULL
+		&& (h->structuresBuilt & FLAG_STRUCTURE_OUTPOST) != 0
+		&& h->powerProduction >= h->powerUsage;
 }
 
 int
@@ -361,12 +373,11 @@ DayNight_DrawShadows(void)
 
 enum LightKind {
 	LIGHT_HEADLIGHT,
-	LIGHT_TURRET,
-	LIGHT_HULL,
 	LIGHT_FOOT,
 	LIGHT_FLYER,
 	LIGHT_BUILDING,
-	LIGHT_EXPLOSION
+	LIGHT_EXPLOSION,
+	LIGHT_MUZZLE
 };
 
 typedef struct Light {
@@ -374,10 +385,14 @@ typedef struct Light {
 	float dx, dy;   /* Facing, for the headlights. */
 	int size;       /* Buildings: the larger side, in tiles. */
 	float strength; /* 0 to 1: buildings coming on after a power cut are dim at first. */
+	float range;    /* Beams and muzzle flashes: how far they reach, 1 is the usual. */
 	enum LightKind kind;
 } Light;
 
 #define MAX_LIGHTS 400
+
+/* How much further the beams of units reach while the radar of their house is on. */
+#define RADAR_LIGHT_RANGE 1.2f
 
 static Light s_lights[MAX_LIGHTS];
 static int s_numLights;
@@ -392,6 +407,7 @@ DN_AddLight(int x, int y, float dx, float dy, int size, enum LightKind kind)
 
 	l->x = x; l->y = y; l->dx = dx; l->dy = dy; l->size = size; l->kind = kind;
 	l->strength = 1.0f;
+	l->range = 1.0f;
 }
 
 /* How far each house's lights have come back on, 0 to 1.  After a power cut
@@ -475,26 +491,54 @@ DN_AddSquadLights(const Unit *u, int x, int y, float facing)
 	DN_AddLight(x + right[0], y + right[1], sinf(b), -cosf(b), 0, LIGHT_FOOT);
 }
 
-/* A tank with a turret of its own: a narrow beam where the gun points, and two headlights at the
- * front of the hull.
- */
-static void
-DN_AddTankLights(const Unit *u, int x, int y)
+/* The muzzle flashes of the last few shots, wherever they were. */
+#define MAX_FLASHES 64
+#define FLASH_TICKS 16
+
+static struct {
+	tile32 position;
+	int64_t start;
+	bool big;
+} s_flashes[MAX_FLASHES];
+
+static int s_nextFlash;
+
+void
+DayNight_NoteMuzzleFlash(tile32 position, bool big)
 {
-	const float gun = (uint8)Shape_SmoothOrientation(&u->orientation[1]) * 2.0f * PI_F / 256.0f;
-	const float hull = (uint8)Shape_SmoothOrientation(&u->orientation[0]) * 2.0f * PI_F / 256.0f;
-	const int dome = (u->o.type == UNIT_SIEGE_TANK) ? 4 : 2;
+	if (!g_replicaMode)
+		return;
 
-	for (int side = -1; side <= 1; side += 2) {
-		/* Pointing a little outwards. */
-		const float a = hull + 0.07f * side;
-		const float hx = 5.0f * sinf(hull) + 4.5f * side * cosf(hull);
-		const float hy = -5.0f * cosf(hull) + 4.5f * side * sinf(hull);
+	s_flashes[s_nextFlash].position = position;
+	s_flashes[s_nextFlash].start = g_timerGame;
+	s_flashes[s_nextFlash].big = big;
+	s_nextFlash = (s_nextFlash + 1) % MAX_FLASHES;
+}
 
-		DN_AddLight(x + (int)floorf(hx + 0.5f), y + (int)floorf(hy + 0.5f), sinf(a), -cosf(a), 0, LIGHT_HULL);
+/* Full at once, then quickly gone. */
+static void
+DN_AddMuzzleFlashes(void)
+{
+	for (int i = 0; i < MAX_FLASHES; i++) {
+		const int64_t age = g_timerGame - s_flashes[i].start;
+		int x, y;
+
+		if (s_flashes[i].start <= g_tickScenarioStart || age < 0 || age >= FLASH_TICKS)
+			continue;
+
+		if (DN_IsHidden(s_flashes[i].position) || !Map_IsPositionInViewport(s_flashes[i].position, &x, &y))
+			continue;
+
+		const int before = s_numLights;
+
+		DN_AddLight(x, y, 0.0f, 0.0f, 0, LIGHT_MUZZLE);
+		if (s_numLights > before) {
+			const float t = (float)age / FLASH_TICKS;
+
+			s_lights[before].strength = 1.0f - t * t;
+			s_lights[before].range = s_flashes[i].big ? 1.0f : 0.65f;
+		}
 	}
-
-	DN_AddLight(x, y - dome, sinf(gun), -cosf(gun), 0, LIGHT_TURRET);
 }
 
 static void
@@ -518,6 +562,8 @@ DN_GatherLights(void)
 		if (!Map_IsPositionInViewport(u->o.position, &x, &y))
 			continue;
 
+		const int first = s_numLights;
+
 		if (ui->movementType == MOVEMENT_FOOT) {
 			/* A flashlight, pointing the way the soldier faces. */
 			const float a = (float)(uint8)u->orientation[0].current * 2.0f * PI_F / 256.0f;
@@ -535,13 +581,16 @@ DN_GatherLights(void)
 				if (s_numLights > 0 && s_lights[s_numLights - 1].kind == LIGHT_FLYER)
 					s_lights[s_numLights - 1].strength = thrust;
 			}
-		} else if (ui->o.flags.hasTurret) {
-			DN_AddTankLights(u, x, y);
 		} else {
-			/* Facing: 0 is up, and it turns clockwise. */
-			const float a = (float)(uint8)u->orientation[0].current * 2.0f * PI_F / 256.0f;
+			/* Where the hull faces, not the turret: 0 is up, and it turns clockwise. */
+			const float a = (float)(uint8)Shape_SmoothOrientation(&u->orientation[0]) * 2.0f * PI_F / 256.0f;
 
 			DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_HEADLIGHT);
+		}
+
+		if (DayNight_RadarHelpsLights(Unit_GetHouseID(u))) {
+			for (int i = first; i < s_numLights; i++)
+				s_lights[i].range = RADAR_LIGHT_RANGE;
 		}
 	}
 
@@ -579,6 +628,8 @@ DN_GatherLights(void)
 
 		DN_AddLight(x, y, 0.0f, 0.0f, 0, LIGHT_EXPLOSION);
 	}
+
+	DN_AddMuzzleFlashes();
 }
 
 /* A soft light: many discs, each a little smaller than the last, that each take a
@@ -670,49 +721,46 @@ DN_Beam(float cx, float cy, float dx, float dy, float front, float halfWidth, fl
 /* Units see three times as far as they used to, and the light is much stronger. */
 #define UNIT_LIGHT_RANGE 3.0f
 
+/* How wide the lights are, beams and round ones alike. */
+#define LIGHT_WIDTH 1.2f
+
 /* The lights make holes in the darkness.  Where they overlap, they simply blend. */
 static void
 DN_PaintLight(const Light *l, float darkness)
 {
 	const int cx = l->x, cy = l->y;
-	const float R = UNIT_LIGHT_RANGE;
+	const float R = UNIT_LIGHT_RANGE * l->range, W = LIGHT_WIDTH;
 
 	switch (l->kind) {
 		case LIGHT_HEADLIGHT:
 			/* A beam in front of the vehicle, as wide as it is, with no circle round it. */
-			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 6.0f, 31.0f * R - 5.0f, 0.42f, 0.85f, darkness);
-			break;
-
-		case LIGHT_TURRET:
-			/* Narrow and far, to a point at the muzzle. */
-			DN_Cone(cx + 7.0f * l->dx, cy + 7.0f * l->dy, l->dx, l->dy, 36.0f * R, 0.15f, 0.90f, darkness);
-			DN_Cone(cx + 7.0f * l->dx, cy + 7.0f * l->dy, l->dx, l->dy, 26.0f * R, 0.08f, 0.80f, darkness);
-			break;
-
-		case LIGHT_HULL:
-			/* One headlight of two: short and soft. */
-			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 0.0f, 1.5f, 17.0f * R, 0.24f, 0.60f, darkness);
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 6.0f * W, 31.0f * R - 5.0f, 0.42f * W, 0.85f, darkness);
 			break;
 
 		case LIGHT_FOOT:
 			/* A narrower cone, a flashlight. */
-			DN_Cone((float)cx, (float)cy, l->dx, l->dy, 17.0f * R, 0.30f, 0.80f, darkness);
+			DN_Cone((float)cx, (float)cy, l->dx, l->dy, 17.0f * R, 0.30f * W, 0.80f, darkness);
 			break;
 
 		case LIGHT_FLYER:
 			/* Its thrusters. */
-			DN_SoftLight(cx, cy, 34.0f, 0.18f * l->strength, darkness);
+			DN_SoftLight(cx, cy, 34.0f * W, 0.18f * l->strength, darkness);
 			break;
 
 		case LIGHT_BUILDING:
 			/* Large: a building lights up a wide area, three times what it did. */
-			DN_SoftLight(cx, cy, (30.0f + 14.0f * l->size) * 3.0f, 0.90f * l->strength, darkness);
-			DN_SoftLight(cx, cy, (14.0f + 7.0f * l->size) * 3.0f, 0.60f * l->strength, darkness);
+			DN_SoftLight(cx, cy, (30.0f + 14.0f * l->size) * 3.0f * W, 0.90f * l->strength, darkness);
+			DN_SoftLight(cx, cy, (14.0f + 7.0f * l->size) * 3.0f * W, 0.60f * l->strength, darkness);
 			break;
 
 		case LIGHT_EXPLOSION:
-			DN_SoftLight(cx, cy, 28.0f, 0.75f, darkness);
-			DN_SoftLight(cx, cy, 14.0f, 0.55f, darkness);
+			DN_SoftLight(cx, cy, 28.0f * W, 0.75f, darkness);
+			DN_SoftLight(cx, cy, 14.0f * W, 0.55f, darkness);
+			break;
+
+		case LIGHT_MUZZLE:
+			DN_SoftLight(cx, cy, 44.0f * l->range, 0.85f * l->strength, darkness);
+			DN_SoftLight(cx, cy, 20.0f * l->range, 0.60f * l->strength, darkness);
 			break;
 	}
 }
@@ -802,6 +850,27 @@ DN_TintGround(int w, int h, float night, unsigned char r, unsigned char g, unsig
 	Prim_AlphaGrid(cols, rows, unseen, x, y, edge, r, g, b, -edge, -edge, w + edge, h + edge);
 }
 
+/* The fire at the muzzle colours the ground that it lights. */
+static void
+DN_DrawMuzzleGlow(int ox, int oy, float night)
+{
+	Prim_SetAdditive(true);
+
+	for (int i = 0; i < s_numLights; i++) {
+		const Light *l = &s_lights[i];
+
+		if (l->kind != LIGHT_MUZZLE)
+			continue;
+
+		for (int k = 1; k <= 8; k++) {
+			Prim_FillCircle_RGBA((float)(ox + l->x), (float)(oy + l->y), 3.4f * l->range * k, 255, 150, 50,
+					(unsigned char)(9.0f * l->strength * night + 0.5f));
+		}
+	}
+
+	Prim_SetAdditive(false);
+}
+
 /* One lit mark on a landing pad, w pixels wide: the light itself, and its glow on what is round it. */
 static void
 DN_PadGlow(float cx, float cy, float w, const unsigned char *c, float strength)
@@ -812,7 +881,7 @@ DN_PadGlow(float cx, float cy, float w, const unsigned char *c, float strength)
 		const float x = (num > 1) ? cx - w / 2 + w * i / (num - 1) : cx;
 
 		for (int k = 1; k <= 8; k++) {
-			Prim_FillCircle_RGBA(x, cy, 0.9f * k, c[0], c[1], c[2],
+			Prim_FillCircle_RGBA(x, cy, 0.9f * LIGHT_WIDTH * k, c[0], c[1], c[2],
 					(unsigned char)(((num > 1) ? 6.0f : 14.5f) * strength));
 		}
 	}
@@ -934,6 +1003,7 @@ DayNight_DrawDarkness(void)
 	Prim_LayerEnd();
 	Prim_LayerDraw(PRIM_LAYER_DARK, ox, oy);
 	DN_DrawPadLights(ox, oy, n);
+	DN_DrawMuzzleGlow(ox, oy, n);
 }
 
 /*--------------------------------------------------------------*/
