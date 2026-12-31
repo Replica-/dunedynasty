@@ -27,6 +27,7 @@
 #include "../newui/menubar.h"
 #include "../newui/viewport.h"
 #include "../opendune.h"
+#include "../patrol.h"
 #include "../pool/pool_house.h"
 #include "../pool/pool_structure.h"
 #include "../pool/pool_unit.h"
@@ -1234,8 +1235,10 @@ static void
 Server_Recv_IssueUnitActionUntargetted(Unit *u, enum UnitActionType actionID)
 {
 	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
+	const bool extra = (actionID == ACTION_AREA_GUARD || actionID == ACTION_PATROL) && Patrol_HasExtraOrders(u);
 
-	if (ui->o.actionsPlayer[0] != actionID
+	if (!extra
+	 && ui->o.actionsPlayer[0] != actionID
 	 && ui->o.actionsPlayer[1] != actionID
 	 && ui->o.actionsPlayer[2] != actionID
 	 && ui->o.actionsPlayer[3] != actionID) {
@@ -1254,7 +1257,7 @@ Server_Recv_IssueUnitActionUntargetted(Unit *u, enum UnitActionType actionID)
 			return;
 	}
 
-	if (g_table_actionInfo[actionID].selectionType == SELECTIONTYPE_TARGET) {
+	if (actionID == ACTION_PATROL || g_table_actionInfo[actionID].selectionType == SELECTIONTYPE_TARGET) {
 		u->deviationDecremented = true;
 		return;
 	} else {
@@ -1267,6 +1270,13 @@ Server_Recv_IssueUnitActionUntargetted(Unit *u, enum UnitActionType actionID)
 	u->route[0] = 0xFF;
 
 	Airwing_OrderGiven(u);
+	Patrol_Clear(u);
+
+	if (extra) {
+		Patrol_StartAreaGuard(u);
+		return;
+	}
+
 	Unit_Server_SetAction(u, actionID);
 }
 
@@ -1274,9 +1284,7 @@ static void
 Server_Recv_IssueUnitActionTargetted(Unit *u,
 		enum UnitActionType actionID, uint16 encoded)
 {
-	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
-
-	actionID = Unit_GetSimilarAction(ui->o.actionsPlayer, actionID);
+	actionID = Patrol_SimilarOrder(u, actionID);
 
 	/* ENHANCEMENT -- Targetted sabotage is ACTION_MOVE + detonateAtTarget. */
 	bool detonateAtTarget = false;
@@ -1284,7 +1292,7 @@ Server_Recv_IssueUnitActionTargetted(Unit *u,
 		actionID = ACTION_MOVE;
 		detonateAtTarget = true;
 	} else if (actionID == ACTION_INVALID
-			|| (g_table_actionInfo[actionID].selectionType != SELECTIONTYPE_TARGET && !Airwing_ActionNeedsTarget(u, actionID))) {
+			|| (actionID != ACTION_PATROL && g_table_actionInfo[actionID].selectionType != SELECTIONTYPE_TARGET && !Airwing_ActionNeedsTarget(u, actionID))) {
 		return;
 	}
 
@@ -1306,6 +1314,13 @@ Server_Recv_IssueUnitActionTargetted(Unit *u,
 	u->route[0] = 0xFF;
 	u->detonateAtTarget = detonateAtTarget;
 	Airwing_OrderGiven(u);
+	Patrol_Clear(u);
+
+	if (actionID == ACTION_PATROL) {
+		Patrol_Start(u, encoded);
+		u->moveIndicatorCounter = 10;
+		return;
+	}
 
 	Unit_Server_SetAction(u, actionID);
 
@@ -1355,7 +1370,7 @@ Server_Recv_IssueUnitAction(enum HouseType houseID, const unsigned char *buf)
 	SERVER_LOG("actionID=%d, encoded=%x, objectID=%d",
 			actionID, encoded, objectID);
 
-	if ((actionID >= ACTION_MAX && actionID != ACTION_CANCEL)
+	if ((actionID >= ACTION_MAX && actionID != ACTION_CANCEL && actionID != ACTION_PATROL)
 			|| (objectID >= UnitPool_GetMaxIndex()))
 		return;
 

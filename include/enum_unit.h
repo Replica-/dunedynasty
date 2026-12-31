@@ -86,6 +86,7 @@ enum UnitActionType {
 
 	ACTION_MAX      = 14,
 	ACTION_CANCEL   = 15,
+	ACTION_PATROL   = 16,   /* Only an order from the player, never the action of a unit: see patrol.c. */
 	ACTION_INVALID  = 0xFF
 };
 

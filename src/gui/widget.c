@@ -587,6 +587,10 @@ GUI_Widget_SetShortcuts(Widget *w)
 			/* S for stop. */
 			w->shortcut2 = SCANCODE_S;
 			break;
+		case STR_AREA_GUARD:
+			/* A is for attack. */
+			w->shortcut = SCANCODE_E;
+			break;
 		case STR_HARVEST:
 			w->shortcut2 = SCANCODE_A;
 			break;

@@ -32,6 +32,7 @@ extern int _al_mangled_main(int argc, char **argv);
 #include "airwing.h"
 #include "terrain.h"
 #include "remains.h"
+#include "patrol.h"
 #include "thumper.h"
 #include "audio/audio_a5.h"
 #include "tithe.h"
@@ -700,6 +701,9 @@ int main(int argc, char **argv)
 
 		if (strcmp(argv[i], "--test-thumper") == 0)
 			g_debugTestThumper = true;
+
+		if (strcmp(argv[i], "--test-patrol") == 0)
+			g_debugTestPatrol = true;
 
 		if (strcmp(argv[i], "--test-remains") == 0)
 			g_debugTestRemains = true;

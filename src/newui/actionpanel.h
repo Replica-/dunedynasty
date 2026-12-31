@@ -39,6 +39,7 @@ extern void ActionPanel_LayoutPortrait(void);
 extern void ActionPanel_DrawButton(const struct Widget *w, const char *text, uint8 fg);
 extern void ActionPanel_DrawRepairUpgradeButton(struct Widget *w);
 extern void ActionPanel_DrawStructureDescription(Structure *s);
+extern void ActionPanel_LayoutCommands(Widget **buttons, int count);
 extern void ActionPanel_DrawUnitStats(const Unit *u);
 extern Widget *ActionPanel_GetLocateButton(void);
 extern bool ActionPanel_HandleLocateKey(uint16 key);

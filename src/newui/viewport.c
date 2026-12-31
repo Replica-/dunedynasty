@@ -28,6 +28,7 @@
 #include "../net/client.h"
 #include "../net/server.h"
 #include "../opendune.h"
+#include "../patrol.h"
 #include "../replicamode.h"
 #include "../pool/pool.h"
 #include "../pool/pool_house.h"
@@ -286,12 +287,15 @@ Viewport_Target(Unit *u, enum UnitActionType action, uint16 packed)
 	if (Unit_GetHouseID(u) != g_playerHouseID)
 		return;
 
-	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
-	action = Unit_GetSimilarAction(ui->o.actionsPlayer, action);
+	/* The place picked for the patrol of an ornithopter: the others in the group patrol to there. */
+	if (action == ACTION_AREA_GUARD && Patrol_HasExtraOrders(u))
+		action = ACTION_PATROL;
+
+	action = Patrol_SimilarOrder(u, action);
 	if (action == ACTION_INVALID)
 		return;
 
-	if (action != ACTION_MOVE && action != ACTION_HARVEST && !Airwing_ActionNeedsTarget(u, action)) {
+	if (action != ACTION_MOVE && action != ACTION_HARVEST && action != ACTION_PATROL && !Airwing_ActionNeedsTarget(u, action)) {
 		encoded = Tools_Index_Encode(Unit_FindTargetAround(packed), IT_TILE);
 	} else {
 		encoded = Tools_Index_Encode(packed, IT_TILE);
@@ -304,7 +308,7 @@ Viewport_Target(Unit *u, enum UnitActionType action, uint16 packed)
 	} else if (u->o.type != UNIT_SANDWORM && Unit_SayOrder(u)) {
 		/* A radio voice line was said. */
 	} else if (g_table_unitInfo[u->o.type].movementType == MOVEMENT_FOOT) {
-		Audio_PlaySample(g_table_actionInfo[action].soundID, 255, 0.0);
+		Audio_PlaySample(Patrol_OrderSound(action), 255, 0.0);
 	} else if (u->o.type != UNIT_SANDWORM) {
 		const enum SampleID sampleID = (((Random_Xorshift_256() & 0x1) == 0) ? SAMPLE_ACKNOWLEDGED : SAMPLE_AFFIRMATIVE);
 

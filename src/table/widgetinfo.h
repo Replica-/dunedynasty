@@ -24,7 +24,10 @@ enum GameWidgetType {
 	GAME_WIDGET_MINIMAP             = 16,
 	GAME_WIDGET_VIEWPORT_FALLBACK   = 17,
 
-	GAME_WIDGET_MAX                 = 18,
+	GAME_WIDGET_UNIT_COMMAND_5      = 18,
+	GAME_WIDGET_UNIT_COMMAND_6      = 19,
+
+	GAME_WIDGET_MAX                 = 20,
 	GAME_WIDGET_INVALID             = 0xFFFF
 };
 

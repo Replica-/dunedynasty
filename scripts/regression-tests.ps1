@@ -52,6 +52,8 @@ $tests = @(
 	   d = "selecting and ordering units for a while, with sound (muted), shadows and storms" },
 	@{ n = "orders-night";     t = 240; k = "";     a = $mission + @("--time-of-day", "0.75", "--sandstorm-now", "--test-orders");
 	   d = "the same at night, in a sandstorm, with headlights and fog of war" },
+	@{ n = "patrol";           t = 150; k = "shot"; a = $mission + "--test-patrol";
+	   d = "patrol: back and forth, a fight on the way, then on again; area guard: a fight, then back to its post" },
 	@{ n = "sandstorm";        t = 60;  k = "shot"; a = $mission + "--test-sandstorm";
 	   d = "a sandstorm at full strength over the viewport" },
 	@{ n = "hd-models";        t = 60;  k = "shot"; a = $mission + "--test-hd-models";

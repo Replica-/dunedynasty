@@ -87,6 +87,7 @@ set(DUNEDYNASTY_SRC_FILES
 	src/terrain.c
 	src/tracks.c
 	src/thumper.c
+	src/patrol.c
 	src/msglog.c
 	src/tithe.c
 	src/fog.c

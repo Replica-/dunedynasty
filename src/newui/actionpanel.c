@@ -27,6 +27,7 @@
 #include "../net/client.h"
 #include "../net/server.h"
 #include "../opendune.h"
+#include "../patrol.h"
 #include "../pool/pool_house.h"
 #include "../pool/pool_structure.h"
 #include "../pool/pool_unit.h"
@@ -779,6 +780,52 @@ ActionPanel_GetLocateButton(void)
 	return locate;
 }
 
+/* Where a command button goes.  Four have their usual places.  Six are a little closer
+ * together, if there is room for that and the statistics, or else in two columns.
+ */
+static void
+ActionPanel_CommandPlace(int i, int count, int *x, int *y, int *w, int *h)
+{
+	const WidgetInfo *first = &g_table_gameWidgetInfo[GAME_WIDGET_UNIT_COMMAND_1];
+	const WidgetInfo *second = &g_table_gameWidgetInfo[GAME_WIDGET_UNIT_COMMAND_2];
+	const int usual = second->offsetY - first->offsetY;
+	const WidgetProperties *wi = &g_widgetProperties[WINDOWID_ACTIONPANEL_FRAME];
+	const int stats = 3 + 9 + 5 * 8 + 1;    /* A gap, the title and five rows. */
+	const int pitch = min(usual, (wi->yBase + wi->height - 3 - first->offsetY - stats) / max(1, count));
+
+	*x = first->offsetX;
+	*w = first->width;
+	*h = first->height;
+
+	if (count <= 4) {
+		*y = first->offsetY + usual * i;
+	} else if (ActionPanel_HasLargePortrait() && pitch >= 10) {
+		*y = first->offsetY + pitch * i;
+		*h = min(*h, pitch - 1);
+	} else if (!ActionPanel_HasLargePortrait() && i >= 4) {
+		/* The letters can't be made smaller here: "Area Guard" needs the whole width. */
+		*y = first->offsetY + usual * (i - 2);
+	} else {
+		*w = (first->width - 2) / 2;
+		*x += (i % 2) * (*w + 2);
+		*y = first->offsetY + usual * (i / 2);
+	}
+}
+
+void
+ActionPanel_LayoutCommands(Widget **buttons, int count)
+{
+	for (int i = 0; i < count; i++) {
+		int x, y, w, h;
+
+		ActionPanel_CommandPlace(i, count, &x, &y, &w, &h);
+		buttons[i]->offsetX = x;
+		buttons[i]->offsetY = y;
+		buttons[i]->width = w;
+		buttons[i]->height = h;
+	}
+}
+
 /* Statistics of the selected unit, below the command buttons.  Drawn in
  * the style of the structure descriptions (header, line, label: value).
  * For an enemy unit, a Locate button follows the stats.
@@ -789,10 +836,13 @@ ActionPanel_DrawUnitStats(const Unit *u)
 	const UnitInfo *ui = &g_table_unitInfo[u->o.type];
 	const WidgetProperties *wi = &g_widgetProperties[WINDOWID_ACTIONPANEL_FRAME];
 	/* Enemy units have no commands, only the Locate button above the stats. */
-	const WidgetInfo *last = &g_table_gameWidgetInfo[(Unit_GetHouseID(u) != g_playerHouseID && !g_debugGame)
-			? GAME_WIDGET_UNIT_COMMAND_1 : GAME_WIDGET_UNIT_COMMAND_4];
+	const bool enemy = (Unit_GetHouseID(u) != g_playerHouseID);
+	enum UnitActionType orders[MAX_UNIT_ORDERS];
+	const int count = enemy ? 4 : Patrol_GetOrders(u, orders);
+	int x, y, w, h;
 
-	const int y = last->offsetY + last->height + 3;
+	ActionPanel_CommandPlace((enemy && !g_debugGame) ? 0 : count - 1, count, &x, &y, &w, &h);
+	y += h + 3;
 
 	StatsRow rows[5];
 	int num_rows = 0;

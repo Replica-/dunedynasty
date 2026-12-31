@@ -5,6 +5,7 @@
 #include "saveload.h"
 #include "../pool/pool.h"
 #include "../pool/pool_unit.h"
+#include "../patrol.h"
 #include "../unit.h"
 
 static const SaveLoadDesc s_saveUnitOrientation[] = {
@@ -79,6 +80,8 @@ assert_compile(sizeof(enum SquadID) == sizeof(uint32));
  */
 bool Unit_Load(FILE *fp, uint32 length)
 {
+	Patrol_ClearAll();
+
 	while (length > 0) {
 		Unit *u;
 		Unit ul;

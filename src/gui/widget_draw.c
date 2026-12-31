@@ -25,6 +25,7 @@
 #include "../table/widgetinfo.h"
 #include "../tools/coord.h"
 #include "../unit.h"
+#include "../patrol.h"
 #include "../thumper.h"
 #include "../video/video.h"
 #include "../scenario.h"
@@ -273,7 +274,9 @@ static uint16 GUI_Widget_ActionPanel_GetActionType(bool forceDraw)
 
 			switch (activeAction) {
 				case ACTION_ATTACK: actionType = 4; break; /* Attack */
-				case ACTION_MOVE:   actionType = 5; break; /* Movement */
+				case ACTION_MOVE:   /* Movement */
+				case ACTION_PATROL:
+				case ACTION_AREA_GUARD: actionType = 5; break; /* The patrol of an ornithopter. */
 				default:            actionType = 6; break; /* Harvest */
 			}
 		} else {
@@ -317,7 +320,7 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 	Unit *u;
 	Structure *s;
 	House *h;
-	Widget *buttons[4];
+	Widget *buttons[MAX_UNIT_ORDERS];
 	Widget *widget24, *widget28, *widget2C, *widget30, *widget34;
 
 	o  = NULL;
@@ -415,8 +418,8 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 		/* Shown again by the unit stats, for enemy units. */
 		GUI_Widget_MakeInvisible(ActionPanel_GetLocateButton());
 
-		/* Create the 4 buttons */
-		for (int i = 0; i < 4; i++) {
+		/* Create the buttons */
+		for (int i = 0; i < MAX_UNIT_ORDERS; i++) {
 			buttons[i] = GUI_Widget_Get_ByIndex(w, i + 8);
 			GUI_Widget_MakeInvisible(buttons[i]);
 		}
@@ -502,7 +505,8 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 			switch (actionType) {
 				case 2: /* Unit */
 				{
-					const uint16 *actions;
+					enum UnitActionType actions[MAX_UNIT_ORDERS];
+					int numActions;
 					uint16 actionCurrent;
 
 					GUI_Widget_MakeVisible(widget34);
@@ -516,10 +520,19 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 					if (actionCurrent == ACTION_MOVE && u->detonateAtTarget)
 						actionCurrent = ACTION_SABOTAGE;
 
-					actions = oi->actionsPlayer;
-					if (isNotPlayerOwned && o->type != UNIT_HARVESTER) actions = g_table_actionsAI;
+					/* On patrol it moves and attacks by turns. */
+					if (Patrol_CurrentOrder(u) != ACTION_INVALID)
+						actionCurrent = Patrol_CurrentOrder(u);
 
-					for (int i = 0; i < 4; i++) {
+					numActions = Patrol_GetOrders(u, actions);
+					if (isNotPlayerOwned && o->type != UNIT_HARVESTER) {
+						numActions = 4;
+						for (int i = 0; i < numActions; i++) actions[i] = g_table_actionsAI[i];
+					}
+
+					ActionPanel_LayoutCommands(buttons, numActions);
+
+					for (int i = 0; i < numActions; i++) {
 						/* An action listed twice (the ornithopter has only two) gets one button. */
 						bool repeated = false;
 
@@ -533,7 +546,7 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 							continue;
 						}
 
-						buttons[i]->stringID = g_table_actionInfo[actions[i]].stringID;
+						buttons[i]->stringID = (actions[i] == ACTION_PATROL) ? STR_PATROL : g_table_actionInfo[actions[i]].stringID;
 
 						/* An ornithopter on area guard circles over it: a patrol. */
 						if (o->type == UNIT_ORNITHOPTER && actions[i] == ACTION_AREA_GUARD)
@@ -634,7 +647,7 @@ void GUI_Widget_ActionPanel_Draw(bool forceDraw)
 		GUI_Widget_Draw(widget30);
 		GUI_Widget_Draw(widget34);
 
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < MAX_UNIT_ORDERS; i++) {
 			GUI_Widget_Draw(buttons[i]);
 		}
 

@@ -34,6 +34,7 @@
 #include "airwing.h"
 #include "msglog.h"
 #include "remains.h"
+#include "patrol.h"
 #include "thumper.h"
 #include "newui/editbox.h"
 #include "newui/menubar.h"
@@ -104,6 +105,9 @@ GameLoop_Server_Logic(void)
 	if (g_debugTestThumper)
 		Thumper_DebugTest();
 
+	if (g_debugTestPatrol)
+		Patrol_DebugTest();
+
 	if (g_debugTestRemains)
 		Remains_DebugTest();
 
@@ -127,6 +131,7 @@ GameLoop_Server_Logic(void)
 	DayNight_Tick();
 	Tithe_Tick();
 	Airwing_Tick();
+	Patrol_Tick();
 	Animation_Tick();
 	Unit_Sort();
 }

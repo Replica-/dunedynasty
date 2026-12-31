@@ -24,6 +24,7 @@
 #include "../sprites.h"
 #include "../structure.h"
 #include "../airwing.h"
+#include "../patrol.h"
 #include "../unit.h"
 #include "../video/video.h"
 
@@ -89,15 +90,20 @@ bool GUI_Widget_TextButton_Click(Widget *w)
 	if (ref == NULL)
 		return true;
 
-	const UnitInfo *ui = &g_table_unitInfo[ref->o.type];
-	const enum UnitActionType refaction = ui->o.actionsPlayer[w->index - 8];
+	enum UnitActionType orders[MAX_UNIT_ORDERS];
+	const int numOrders = Patrol_GetOrders(ref, orders);
+
+	if (w->index - 8 >= numOrders)
+		return true;
+
+	const enum UnitActionType refaction = orders[w->index - 8];
 
 	/* If action requires a target, switch to targetting mode.  An ornithopter's
 	 * patrol takes the place to patrol.
 	 */
 	const bool patrol = Airwing_ActionNeedsTarget(ref, refaction);
 
-	if (g_table_actionInfo[refaction].selectionType == SELECTIONTYPE_TARGET || patrol) {
+	if (refaction == ACTION_PATROL || g_table_actionInfo[refaction].selectionType == SELECTIONTYPE_TARGET || patrol) {
 		g_unitActive = ref;
 		g_activeAction = refaction;
 		GUI_ChangeSelectionType(SELECTIONTYPE_TARGET);
@@ -115,19 +121,21 @@ bool GUI_Widget_TextButton_Click(Widget *w)
 			continue;
 
 		const enum UnitActionType actionID
-			= Unit_GetSimilarAction(ui->o.actionsPlayer, refaction);
+			= Patrol_SimilarOrder(u, refaction);
 
 		if (actionID == ACTION_INVALID)
 			continue;
 
 		/* The patrol order is sent with its place, once it is chosen. */
-		if (patrol && Airwing_ActionNeedsTarget(u, actionID))
+		if (patrol && Patrol_HasExtraOrders(u))
+			continue;
+		if ((patrol || refaction == ACTION_PATROL) && Airwing_ActionNeedsTarget(u, actionID))
 			continue;
 
 		Client_Send_IssueUnitAction(actionID, 0, &u->o);
 
 		if (g_table_unitInfo[u->o.type].movementType == MOVEMENT_FOOT)
-			sampleID = g_table_actionInfo[actionID].soundID;
+			sampleID = Patrol_OrderSound(actionID);
 	}
 
 	if (sampleID == SAMPLE_BUTTON) {

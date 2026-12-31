@@ -43,6 +43,7 @@
 #include "team.h"
 #include "tile.h"
 #include "daynight.h"
+#include "patrol.h"
 #include "timer/timer.h"
 #include "tools/coord.h"
 #include "tools/random_lcg.h"
@@ -1509,6 +1510,7 @@ Unit *Unit_Create(uint16 index, uint8 typeID, uint8 houseID, tile32 position, in
 	if (u == NULL) return NULL;
 
 	u->o.houseID = houseID;
+	Patrol_Clear(u);
 
 	Unit_SetOrientation(u, orientation, true, 0);
 	Unit_SetOrientation(u, orientation, true, 1);
@@ -4926,6 +4928,8 @@ Unit_IsOffLimits(enum HouseType houseID, const Unit *target)
 	return g_replicaMode && target != NULL && target->o.type == UNIT_FRIGATE && House_IsHuman(houseID);
 }
 
+#define SCOUT_SIGHT 8    /* Tiles: quads and trikes. */
+
 /* The furthest any unit but the raider trike sees: it sees further than all of them. */
 static uint16
 Unit_GetLongestSight(void)
@@ -4933,26 +4937,22 @@ Unit_GetLongestSight(void)
 	uint16 longest = 0;
 
 	for (enum UnitType i = UNIT_CARRYALL; i < UNIT_MAX; i++) {
-		if (i != UNIT_RAIDER_TRIKE && g_table_unitInfo[i].o.fogUncoverRadius > longest)
-			longest = g_table_unitInfo[i].o.fogUncoverRadius;
+		if (i != UNIT_RAIDER_TRIKE)
+			longest = max(longest, Unit_GetSight(i));
 	}
 
 	return longest;
 }
 
-/* How far a unit sees, in tiles.  Replica: the scouts (quads and trikes) see a fifth further
- * than a tank.
- */
+/* How far a unit sees, in tiles.  Replica: the scouts (quads and trikes) see far. */
 uint16
 Unit_GetSight(enum UnitType unitType)
 {
-	const uint16 tank = g_table_unitInfo[UNIT_TANK].o.fogUncoverRadius;
-
 	if (g_replicaMode && unitType == UNIT_RAIDER_TRIKE)
 		return Unit_GetLongestSight() + 1;
 
-	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_RAIDER_TRIKE || unitType == UNIT_QUAD))
-		return (tank * 12 + 5) / 10;
+	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_QUAD))
+		return SCOUT_SIGHT;
 
 	return g_table_unitInfo[unitType].o.fogUncoverRadius;
 }
