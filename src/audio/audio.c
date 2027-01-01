@@ -31,7 +31,7 @@
 bool g_enable_audio;
 
 bool g_enable_music = true;
-enum SoundEffectSources g_enable_sound_effects = SOUNDEFFECTS_SYNTH_AND_SAMPLES;
+enum SoundEffectSources g_enable_sound_effects = SOUNDEFFECTS_SAMPLES_PREFERRED;
 bool g_enable_voices = true;
 bool g_enable_subtitles = false;
 bool g_disable_attack_music = false;

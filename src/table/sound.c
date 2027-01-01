@@ -51,8 +51,8 @@
 
 MusicSetInfo g_table_music_set[NUM_MUSIC_SETS] = {
 	{ true, "dune2_adlib",  			"AdLib" },
-	{ true, "dune2_midi",   			"MIDI" },
-	{ true, "fluidsynth",   			"FluidSynth" },
+	{ false, "dune2_midi",   			"MIDI" },
+	{ false, "fluidsynth",   			"FluidSynth" },
 	{ true, SCDB_MIX_PREFIX,     		"SCDB Mix" },
 	{ true, SHAIWA_MT32_PREFIX,     	"ShaiWa MT-32" },
 	{ true, RCBLANKE_SC55_PREFIX,   	"RCBlanke SC-55" },

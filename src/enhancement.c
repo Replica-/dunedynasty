@@ -81,7 +81,7 @@ bool const enhancement_fix_typos = true;
  * - usually 1 backup-harvester
  * This is always enabled in multiplayer.
  */
-bool enhancement_show_outpost_unit_info = false;
+bool enhancement_show_outpost_unit_info = true;
 
 /**
  * Reduce building time of walls to 0.
@@ -169,10 +169,9 @@ bool enhancement_play_additional_voices = true;
  *     - All others (ground units): 80
  * This sets the scenario unit cap for all houses to 50, raises UNIT_INDEX_MAX to 322
  * and indexEnd of all ground units (incl. saboteurs) to allow a total of 300.
- * This will always be active with skirmish/multiplayer.
+ * This will always be active with skirmish/multiplayer, and never in Replica mode.
  */
-
-bool enhancement_raise_unit_cap = true;
+bool enhancement_raise_unit_cap = false;
 
 /**
  * Dune II limits total structures on a map to about 70.
@@ -252,7 +251,7 @@ bool enhancement_true_unit_movement_speed = false;
  * http://nyerguds.arsaneus-design.com/manuals/Dune%20II/Dune%20II%20-%20Insider's%20Guide.pdf (Page 279)
  * 
  */
-bool enhancement_attack_dir_consistency = false;
+bool enhancement_attack_dir_consistency = true;
 
 /**
  * Skip introduction video
@@ -262,13 +261,13 @@ bool enhancement_skip_introduction = false;
 /**
  * Increase fog uncover radius of trikes and quads from 2 to 4 tiles.
  */
-bool enhancement_extend_sight_range = false;
+bool enhancement_extend_sight_range = true;
 
 /**
  * Draw trajectory and target of movement/attack-order of selected units.
  * (like in Tibarian Sun).
  */
-bool enhancement_draw_target_lines = false;
+bool enhancement_draw_target_lines = true;
 
 /**
  * This enhancement extends the spice sensing ranges in these cases:
@@ -276,7 +275,7 @@ bool enhancement_draw_target_lines = false;
  * - Carryalls searching for spice (from 20 to 64)
  * The extended search will only work for unveiled tiles visible to the house.
  */
-bool enhancement_extend_spice_sensor = false;
+bool enhancement_extend_spice_sensor = true;
 
 /*--------------------------------------------------------------*/
 /* Tweaks for campaigns. */

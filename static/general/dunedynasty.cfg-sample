@@ -11,7 +11,7 @@
 [game]
 # language is one of: ENG, FRE, GER, ITA, SPA
 language=ENG
-game_speed=2
+game_speed=4
 hints=1
 campaign=
 # house_colour is the custom colour of your own house, as hex RRGGBB (e.g. FF8000).
@@ -43,7 +43,7 @@ screen_height=480
 #     menu: Non-square pixels for non-in-game graphics (menus cutscenes, etc.), square pixels in game.
 #     full: Non-square pixels throughout the game.
 #     auto: Same as `menu` except when the screen height is less than 800 pixels.
-correct_aspect_ratio=auto
+correct_aspect_ratio=full
 # scale is from 1.00, 2.00, 3.00... up to 8.00
 menubar_scale=1.00
 sidebar_scale=1.00
@@ -51,7 +51,7 @@ viewport_scale=1.00
 hardware_cursor=1
 # hdr is only used on a Windows display in HDR mode.  One of:
 #     0: off, 1: normal, 2: bright, 3: brightest
-hdr=2
+hdr=1
 
 [controls]
 auto_scroll=1
@@ -62,16 +62,16 @@ scroll_along_screen_edge=1
 wasd_scroll=1
 left_click_orders=0
 hold_control_to_zoom=0
-pan_sensitivity=1.00
+pan_sensitivity=1.25
 
 [audio]
 enable_music=1
 # enable_sounds is one of: none, synth, digital, both
-enable_sounds=both
+enable_sounds=digital
 enable_voices=1
 enable_subtitles=0
-music_volume=0.90
-sound_volume=0.75
+music_volume=0.85
+sound_volume=0.65
 opl_mame=1
 
 # state location of your soundfont for use with fluidsynth
@@ -98,8 +98,8 @@ disable_attack_music=0
 # The relative volumes of external songs can be adjusted in the
 # volume.cfg file of each music pack.
 dune2_adlib=1
-dune2_midi=1
-fluidsynth=1
+dune2_midi=0
+fluidsynth=0
 scdb_mix=1
 fed2k_mt32=1
 rcblanke_sc55=1
@@ -129,16 +129,17 @@ hi_res_overlays=1
 true_game_speed=1
 infantry_squad_death_anim=1
 insatiable_sandworms=0
-attack_dir_consistency=0
+attack_dir_consistency=1
 skip_introduction=0
 raise_unit_cap=0
 raise_structure_cap=0
-show_outpost_unit_info=0
+show_outpost_unit_info=1
 instant_walls=0
-extend_sight_range=0
+extend_sight_range=1
 repeat_reinforcements=1
 smooth_unit_animation=1
-target_lines=0
+target_lines=1
+extend_spice_sensor=1
 # subtitle_override is one of: eu, us, dynasty
 subtitle_override=dynasty
 

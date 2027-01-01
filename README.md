@@ -245,7 +245,27 @@ The most current Windows, macOS and Linux binaries and source code can be downlo
 
 ### This fork: Windows installer
 
-Download `DuneDynasty-Replica-<version>-setup.exe` from the [Releases](https://github.com/Replica-/dunedynasty/releases) page of this fork and run it. It asks for the folder of your own copy of _Dune II_ (the European release, version 1.07, English), checks the data files are there and copies them into the game's `data` folder; no _Dune II_ data is shipped. A portable `windows-x64.zip` without the data is there too. `/DUNEDIR="C:\path"` with `/SILENT` skips the question. To build it yourself: `python installer/make-art.py`, then `ISCC.exe /DDistDir=<built dist folder> installer\dunedynasty.iss` (Inno Setup 6).
+![The installer](/docs/installer-welcome.png)
+
+You need your own copy of _Dune II_: the European release, version 1.07, in English. No _Dune II_ data is included.
+
+1. Download `DuneDynasty-Replica-<version>-setup.exe` from the [Releases](https://github.com/Replica-/dunedynasty/releases) page of this fork.
+2. Run it. The installer isn't signed, so Windows may warn about an unknown publisher: choose _More info_, then _Run anyway_.
+3. Choose whether to install for yourself or for everyone on the PC, then click _Next_.
+4. Pick the folder your copy of _Dune II_ is in (the one that holds `DUNE.PAK`). The installer looks in the usual places first, so it may be filled in already. The line below the folder tells you what it found:
+   - __Green__: all 13 data files are there, and are those of version 1.07.
+   - __Gold__: all 13 are there, but some differ, as in a patched or repacked copy. It asks whether to go on; the game will probably work.
+   - __Red__: files are missing, and it lists which. Choose another folder.
+5. Choose where to install the game, and whether you want a desktop shortcut, then click _Install_. The data files are copied into the game's `data` folder; nothing in your _Dune II_ folder is changed.
+6. Leave _Play Dune Dynasty now_ ticked, and click _Finish_.
+
+To update, run the newer installer. To remove the game, use _Installed apps_ in the Windows settings. Your saved games and settings are in `%APPDATA%\Dune Dynasty`, apart from the game.
+
+__Without the installer__: unzip `DuneDynasty-Replica-<version>-windows-x64.zip` from the same page, copy the `.PAK` files of _Dune II_ into its `data` folder, and run `dunedynasty.exe`.
+
+__Without questions__: `DuneDynasty-Replica-<version>-setup.exe /SILENT /DUNEDIR="C:\path\to\Dune II"`
+
+__Building the installer__ (with Inno Setup 6): `python installer/make-art.py`, then `ISCC.exe /DDistDir=<built dist folder> installer\dunedynasty.iss`. It leaves out the `.PAK` files, but not the other files of _Dune II_, so make sure the `data` folder in there holds only `FILELIST.TXT`.
 
 ## Installation
 
@@ -452,7 +472,7 @@ Here is an explanation of all optional enhancements, that can be enabled in-game
     - Saboteurs: 3
     - All others (ground units): 80  
 
-  This enhancement sets the scenario unit cap for all houses to 50, raises the overall cap to 322 and allows a total of 300 ground units (incl. saboteurs).
+  (Original mode only: Replica mode always keeps the cap of the mission, 25 for the player.) This enhancement sets the scenario unit cap for all houses to 50, raises the overall cap to 322 and allows a total of 300 ground units (incl. saboteurs).
   This enhancement is always enabled in multiplayer/skirmish.
 
 - __Raise structure cap:__  

@@ -1072,7 +1072,7 @@ static void Scenario_Load_House(uint8 houseID)
 	unitCountMax = Ini_GetInteger(houseName, "MaxUnit", 39, s_scenarioBuffer);
 
 	/* ENHANCEMENT -- "MaxUnits" instead of MaxUnit. */
-	if (enhancement_fix_scenario_typos || enhancement_raise_unit_cap) {
+	if (enhancement_fix_scenario_typos || UnitPool_IsCapRaised()) {
 		if (unitCountMax == 0)
 			unitCountMax = Ini_GetInteger(houseName, "MaxUnits", 39, s_scenarioBuffer);
 	}
@@ -1132,7 +1132,7 @@ static void Scenario_Load_Houses(void)
 		h->unitCountMax = max;
 	}
 
-	if (enhancement_raise_unit_cap) {
+	if (UnitPool_IsCapRaised()) {
 		for (houseID = 0; houseID < HOUSE_NEUTRAL; houseID++) {
 			House *h2 = House_Get_ByIndex(houseID);
 

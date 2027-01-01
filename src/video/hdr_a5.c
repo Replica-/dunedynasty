@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include "hdr_a5.h"
 
-int g_hdr_mode = HDR_BRIGHT;
+int g_hdr_mode = HDR_NORMAL;
 
 #ifndef _WIN32
 

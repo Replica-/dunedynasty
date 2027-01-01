@@ -721,7 +721,7 @@ GameplayOptions_Initialise(void)
 	Extras_AddCheck("Auto save every 5 minutes", "Saves by itself while you play", &g_auto_save);
 	Extras_AddCheck("Skip introduction video", "Starts at the main menu", &enhancement_skip_introduction);
 	Extras_AddCheck("Fog of war", "Ground out of sight is hidden again", &enhancement_fog_of_war);
-	Extras_AddCheck("Raise unit cap", "Up to 50 units for each house", &enhancement_raise_unit_cap);
+	Extras_AddCheck("Raise unit cap", "Original mode: up to 50 units each", &enhancement_raise_unit_cap);
 	Extras_AddCheck("Raise structure cap", "100 more structures on the map", &enhancement_raise_structure_cap);
 	Extras_AddCheck("Instant wall construction", "Walls take no time to build", &enhancement_instant_walls);
 

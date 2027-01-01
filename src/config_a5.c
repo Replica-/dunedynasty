@@ -114,14 +114,14 @@ GameCfg g_gameConfig = {
 #endif
 
 	LANGUAGE_ENGLISH,
-	2,      /* gameSpeed */
+	4,      /* gameSpeed */
 	true,   /* hints */
 	true,   /* autoScroll */
 	true,   /* scrollAlongScreenEdge */
 	4,      /* scrollSpeed */
 	false,  /* leftClickOrders */
 	false,  /* holdControlToZoom */
-	1.0f,   /* panSensitivity */
+	1.25f,  /* panSensitivity */
 
 #ifdef __PANDORA__
 	false,  /* hardwareCursor */
@@ -715,10 +715,9 @@ GameOptions_Load(void)
 		TRUE_DISPLAY_WIDTH = g_gameConfig.displayMode.width;
 		TRUE_DISPLAY_HEIGHT = g_gameConfig.displayMode.height;
 		GFX_InitDefaultViewportScales(true);
-		return;
 	}
 
-	for (int i = 0; s_game_option[i].key != NULL; i++) {
+	for (int i = 0; s_configFile != NULL && s_game_option[i].key != NULL; i++) {
 		const GameOption *opt = &s_game_option[i];
 
 		const char *str = al_get_config_value(s_configFile, opt->section, opt->key);
@@ -814,7 +813,7 @@ GameOptions_Load(void)
 		}
 	}
 
-	/* Music configuration. */
+	/* Music configuration, also on the first launch, before there is a config file. */
 	for (enum MusicSet music_set = MUSICSET_DUNE2_ADLIB; music_set < NUM_MUSIC_SETS; music_set++) {
 		ALLEGRO_CONFIG *config = NULL;
 		char category[PATH_MAX];

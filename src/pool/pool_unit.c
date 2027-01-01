@@ -294,13 +294,23 @@ UnitPool_Load(UnitPool *pool)
 }
 
 /**
+ * @brief   Whether the option to raise the unit cap counts.
+ * @details Only in Original mode: Replica always plays by the cap of the mission (25 for the player).
+ */
+bool
+UnitPool_IsCapRaised(void)
+{
+	return enhancement_raise_unit_cap && !g_replicaMode;
+}
+
+/**
  * @brief   Get maximum unit index.
  * @details Introduced for raise_unit_cap.
  */
 uint16
 UnitPool_GetMaxIndex(void)
 {
-	if (enhancement_raise_unit_cap || g_campaign_selected == CAMPAIGNID_SKIRMISH || g_campaign_selected == CAMPAIGNID_MULTIPLAYER)
+	if (UnitPool_IsCapRaised() || g_campaign_selected == CAMPAIGNID_SKIRMISH || g_campaign_selected == CAMPAIGNID_MULTIPLAYER)
 		return UNIT_INDEX_MAX_RAISED;
 
 	return UNIT_INDEX_MAX;
@@ -314,7 +324,7 @@ uint16
 UnitPool_GetIndexEnd(enum UnitType type)
 {
 	const UnitInfo *ui = &g_table_unitInfo[type];
-	if (enhancement_raise_unit_cap || g_campaign_selected == CAMPAIGNID_SKIRMISH || g_campaign_selected == CAMPAIGNID_MULTIPLAYER) {
+	if (UnitPool_IsCapRaised() || g_campaign_selected == CAMPAIGNID_SKIRMISH || g_campaign_selected == CAMPAIGNID_MULTIPLAYER) {
 		if (type >= UNIT_INFANTRY && type <= UNIT_MCV && type != UNIT_SABOTEUR)
 			return UNIT_INDEX_MAX_RAISED - 1;
 	}

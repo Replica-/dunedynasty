@@ -16,7 +16,7 @@
 
 int TRUE_DISPLAY_WIDTH = 640;
 int TRUE_DISPLAY_HEIGHT = 480;
-enum AspectRatioCorrection g_aspect_correction = ASPECT_RATIO_CORRECTION_AUTO;
+enum AspectRatioCorrection g_aspect_correction = ASPECT_RATIO_CORRECTION_FULL;
 float g_pixel_aspect_ratio = 1.2f;
 
 static uint16 s_spriteSpacing  = 0;
