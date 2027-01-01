@@ -74,7 +74,7 @@ __Gameplay / AI__
 - An enemy that is after your harvester is likely to turn on a unit of yours that hits it (75% for each hit)
 - Units cast shadows in the shape of their sprites (or 3D models), which move with the sun
 - Tank turrets turn smoothly with the sprites too
-- At night each vehicle has one wide headlight beam in front of its hull, and foot soldiers carry flashlights
+- At night each vehicle has one wide headlight beam in front of its hull. A squad of infantry or troopers shares one wide light, and single soldiers carry a wide flashlight
 - While your radar is on, the lights of your units reach 20% further at night, and show you more of what is ahead
 - At night every shot lights up the ground around the muzzle for a moment
 - Quads and trikes see 8 tiles far, almost three times as far as a tank, and raider trikes 9, further than any other unit

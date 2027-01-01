@@ -374,6 +374,7 @@ DayNight_DrawShadows(void)
 enum LightKind {
 	LIGHT_HEADLIGHT,
 	LIGHT_FOOT,
+	LIGHT_SQUAD,
 	LIGHT_FLYER,
 	LIGHT_BUILDING,
 	LIGHT_EXPLOSION,
@@ -465,32 +466,6 @@ DN_BuildingLight(const Structure *s)
 	return ((f >> 24) / 255.0f < b * 1.3f) ? b : b * 0.2f;
 }
 
-/* Two of the three soldiers of a squad carry a flashlight, each pointing a little his own way.
- * Which two, and how they hold them, differs from squad to squad.
- */
-static void
-DN_AddSquadLights(const Unit *u, int x, int y, float facing)
-{
-	static const int soldier[3][2] = { { -4, -3 }, { 4, -4 }, { 0, 3 } };
-	const uint32_t h = (uint32_t)(u->o.index + 1) * 2654435761u;
-	const int without = (h >> 8) % 3;
-	const int *left = soldier[(without + 1) % 3], *right = soldier[(without + 2) % 3];
-
-	/* The one on the left points further left, so that the beams do not cross. */
-	if ((left[0] - right[0]) * cosf(facing) + (left[1] - right[1]) * sinf(facing) > 0.0f) {
-		const int *other = left;
-
-		left = right;
-		right = other;
-	}
-
-	const float a = facing - 0.12f - 0.20f * ((h >> 12) & 0xFF) / 255.0f;
-	const float b = facing + 0.12f + 0.20f * ((h >> 20) & 0xFF) / 255.0f;
-
-	DN_AddLight(x + left[0], y + left[1], sinf(a), -cosf(a), 0, LIGHT_FOOT);
-	DN_AddLight(x + right[0], y + right[1], sinf(b), -cosf(b), 0, LIGHT_FOOT);
-}
-
 /* The muzzle flashes of the last few shots, wherever they were. */
 #define MAX_FLASHES 64
 #define FLASH_TICKS 16
@@ -565,13 +540,12 @@ DN_GatherLights(void)
 		const int first = s_numLights;
 
 		if (ui->movementType == MOVEMENT_FOOT) {
-			/* A flashlight, pointing the way the soldier faces. */
+			/* A flashlight, pointing the way the soldier faces.  A squad has one wide light between them. */
 			const float a = (float)(uint8)u->orientation[0].current * 2.0f * PI_F / 256.0f;
 
-			if (u->o.type == UNIT_INFANTRY || u->o.type == UNIT_TROOPERS)
-				DN_AddSquadLights(u, x, y, a);
-			else
-				DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_FOOT);
+			const bool squad = (u->o.type == UNIT_INFANTRY || u->o.type == UNIT_TROOPERS);
+
+			DN_AddLight(x, y, sinf(a), -cosf(a), 0, squad ? LIGHT_SQUAD : LIGHT_FOOT);
 		} else if (ui->movementType == MOVEMENT_WINGER) {
 			/* Flyers carry no light, but the tax frigate's thrusters glow. */
 			const float thrust = Tithe_GetThrust(u);
@@ -652,44 +626,17 @@ DN_SoftLight(int cx, int cy, float radius, float amount, float darkness)
 	}
 }
 
-/* A cone of light: a slice of a circle from the lamp, with half the angle spread to each side
- * of the direction dx,dy.  Like the soft lights, it is many slices, each a little smaller than
- * the last, so it is brightest along the middle and near the lamp and fades towards the sides
- * and the far end.
+/* A beam of light: it starts as wide as the unit, at its front, and spreads from there, with
+ * half the angle to each side of the direction dx,dy.  Like the soft lights it is many slices,
+ * each a little smaller than the last, so that it fades towards the sides and the far end.  The
+ * slices stay wide, or the beam would seem to have a thin one inside it.  With soft above 0 it
+ * also fades in, over that distance before its front, with a round edge instead of a straight one.
  */
 static void
-DN_Cone(float cx, float cy, float dx, float dy, float length, float halfAngle, float amount, float darkness)
+DN_Beam(float cx, float cy, float dx, float dy, float front, float soft, float halfWidth, float length, float halfAngle, float amount, float darkness)
 {
 	enum { RINGS = 12, STEPS = 8 };
 	const float each = darkness * amount / RINGS;
-	const float base = atan2f(dy, dx);
-
-	for (int i = 0; i < RINGS; i++) {
-		const float k = 1.0f - 0.85f * (float)i / RINGS;
-		const float r = length * k;
-		const float spread = halfAngle * (0.35f + 0.65f * k);
-		float px = cx + cosf(base - spread) * r, py = cy + sinf(base - spread) * r;
-
-		for (int s = 1; s <= STEPS; s++) {
-			const float a = base - spread + 2.0f * spread * (float)s / STEPS;
-			const float qx = cx + cosf(a) * r, qy = cy + sinf(a) * r;
-
-			Prim_FillTriangle_RGBA(cx, cy, px, py, qx, qy, 0, 0, 0, (unsigned char)(each + 0.5f));
-			px = qx;
-			py = qy;
-		}
-	}
-}
-
-/* The beam of a vehicle: like a cone, but it starts as wide as the vehicle, at its front, as if
- * from a headlight at each corner, and spreads from there.  Still one light, in many slices.
- */
-static void
-DN_Beam(float cx, float cy, float dx, float dy, float front, float halfWidth, float length, float halfAngle, float amount, float darkness)
-{
-	enum { RINGS = 12, STEPS = 8 };
-	const float each = darkness * amount / RINGS;
-	const float base = atan2f(dy, dx);
 
 	cx += dx * front;
 	cy += dy * front;
@@ -697,24 +644,44 @@ DN_Beam(float cx, float cy, float dx, float dy, float front, float halfWidth, fl
 	for (int i = 0; i < RINGS; i++) {
 		const float k = 1.0f - 0.85f * (float)i / RINGS;
 		const float r = length * k;
-		const float spread = halfAngle * (0.35f + 0.65f * k);
-		const float side = halfWidth * (0.70f + 0.30f * k);     /* Soft at the sides, but wide all the same. */
-		float nx = 0.0f, ny = 0.0f, fx = 0.0f, fy = 0.0f;
+		const float spread = halfAngle * (0.55f + 0.45f * k);
+		const float edge = (soft > 0.0f) ? 0.60f : 0.30f;       /* How much of the width is fading. */
+		const float side = halfWidth * (1.0f - edge + edge * k);
+		const float back = soft * (1.0f - (float)i / (RINGS - 1));
+		float px = 0.0f, py = 0.0f;
 
-		for (int s = 0; s <= STEPS; s++) {
-			const float across = 2.0f * (float)s / STEPS - 1.0f;
-			const float a = base + spread * across;
-			const float mx = cx - dy * side * across, my = cy + dx * side * across;
-			const float qx = mx + cosf(a) * r, qy = my + sinf(a) * r;
+		/* Round the outline, in triangles from the middle of the front: first along the far
+		 * end, then back behind the front in half an ellipse, and to where it began.
+		 */
+		for (int s = 0; s <= 2 * STEPS + 1; s++) {
+			float along, across;
 
-			if (s > 0) {
-				Prim_FillTriangle_RGBA(nx, ny, fx, fy, qx, qy, 0, 0, 0, (unsigned char)(each + 0.5f));
-				Prim_FillTriangle_RGBA(nx, ny, qx, qy, mx, my, 0, 0, 0, (unsigned char)(each + 0.5f));
+			if (s <= STEPS) {
+				const float t = 2.0f * (float)s / STEPS - 1.0f;
+
+				along = cosf(spread * t) * r;
+				across = side * t + sinf(spread * t) * r;
+			} else {
+				const float a = PI_F * (float)(s - STEPS - 1) / STEPS;
+
+				along = -back * sinf(a);
+				across = side * cosf(a);
 			}
 
-			nx = mx; ny = my;
-			fx = qx; fy = qy;
+			const float qx = cx + dx * along - dy * across, qy = cy + dy * along + dx * across;
+
+			if (s > 0)
+				Prim_FillTriangle_RGBA(cx, cy, px, py, qx, qy, 0, 0, 0, (unsigned char)(each + 0.5f));
+
+			px = qx;
+			py = qy;
 		}
+
+		/* Close it, at the left. */
+		const float fa = cosf(spread) * r, fc = -side - sinf(spread) * r;
+
+		Prim_FillTriangle_RGBA(cx, cy, px, py, cx + dx * fa - dy * fc, cy + dy * fa + dx * fc,
+				0, 0, 0, (unsigned char)(each + 0.5f));
 	}
 }
 
@@ -734,12 +701,17 @@ DN_PaintLight(const Light *l, float darkness)
 	switch (l->kind) {
 		case LIGHT_HEADLIGHT:
 			/* A beam in front of the vehicle, as wide as it is, with no circle round it. */
-			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 6.0f * W, 31.0f * R - 5.0f, 0.42f * W, 0.85f, darkness);
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 0.0f, 6.0f * W, 31.0f * R - 5.0f, 0.62f * W, 0.85f, darkness);
 			break;
 
 		case LIGHT_FOOT:
-			/* A narrower cone, a flashlight. */
-			DN_Cone((float)cx, (float)cy, l->dx, l->dy, 17.0f * R, 0.30f * W, 0.80f, darkness);
+			/* One soldier's flashlight: shorter, and wide as well. */
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 1.0f, 0.0f, 2.0f * W, 17.0f * R, 0.60f * W, 0.80f, darkness);
+			break;
+
+		case LIGHT_SQUAD:
+			/* One light as wide as the squad, 30% wider and longer than that of one soldier. */
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 14.0f, 7.8f * W, 22.1f * R - 4.0f, 0.88f * W, 0.80f, darkness);
 			break;
 
 		case LIGHT_FLYER:

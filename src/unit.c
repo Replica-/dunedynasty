@@ -2984,7 +2984,8 @@ Unit_RefreshFog(enum TileUnveilCause cause, const Unit *unit, bool unveil)
 
 		if (DayNight_IsNight() && DayNight_VisionLimit() == 0 && ui->flags.isGroundUnit
 				&& ui->flags.isNormalUnit && ui->movementType != MOVEMENT_WINGER) {
-			const int length = ((ui->movementType == MOVEMENT_FOOT) ? 2 : 3)
+			const bool squad = (unit->o.type == UNIT_INFANTRY || unit->o.type == UNIT_TROOPERS);
+			const int length = ((ui->movementType == MOVEMENT_FOOT && !squad) ? 2 : 3)
 				+ (DayNight_RadarHelpsLights(Unit_GetHouseID(unit)) ? 1 : 0);
 			const uint8 facing = (uint8)unit->orientation[0].current;
 
