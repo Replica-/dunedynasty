@@ -3025,7 +3025,13 @@ bool Unit_Deviate(Unit *unit, uint16 probability, uint8 houseID)
 	if (unit->deviated != 0) return false;
 	if (ui->flags.isNotDeviatable) return false;
 
-	if (probability == 0) probability = g_table_houseInfo[unit->o.houseID].toughness;
+	if (probability == 0) {
+		probability = g_table_houseInfo[unit->o.houseID].toughness;
+
+		/* The gas hardly ever worked on the Sardaukar (10 in 256).  Now it does as often as on the Ordos and the Mercenaries. */
+		if (g_replicaMode && unit->o.houseID == HOUSE_SARDAUKAR)
+			probability = max(probability, 128);
+	}
 
 	if (!House_IsHuman(unit->o.houseID)) {
 		probability -= probability / 8;
