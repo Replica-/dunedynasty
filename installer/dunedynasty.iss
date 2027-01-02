@@ -6,6 +6,10 @@
 ; The installer carries no Dune II data.  It asks for the folder of the user's own
 ; copy of Dune II (EU v1.07, English) and copies the .PAK files from there into
 ; the game's data folder.  /DUNEDIR="C:\path" on the command line (with /SILENT) skips the question.
+;
+; It carries none of Super Dune II either, as its authors gave no leave to share it.  An optional page
+; takes the player's own SD2CLASS.ZIP and unpacks the missions and their texts from it, without
+; running the DOS installer inside.  /SD2ZIP="C:\path\SD2CLASS.ZIP" does the same on the command line.
 
 #ifndef AppVersion
   #define AppVersion "1.6.4-replica.1"
@@ -42,6 +46,7 @@ SetupIconFile=..\src\icon\dune2_icon.ico
 UninstallDisplayIcon={app}\dunedynasty.exe
 Compression=lzma2/max
 SolidCompression=yes
+ArchiveExtraction=full
 OutputDir=output
 OutputBaseFilename=DuneDynasty-Replica-{#AppVersion}-setup
 
@@ -81,6 +86,9 @@ Source: "{code:DuneDir}\FRENCH.PAK"; DestDir: "{app}\data"; Flags: external igno
 Source: "{code:DuneDir}\GERMAN.PAK"; DestDir: "{app}\data"; Flags: external ignoreversion skipifsourcedoesntexist
 Source: "{code:DuneDir}\HERC.PAK"; DestDir: "{app}\data"; Flags: external ignoreversion skipifsourcedoesntexist
 Source: "{code:DuneDir}\XTRE.PAK"; DestDir: "{app}\data"; Flags: external ignoreversion skipifsourcedoesntexist
+; Super Dune II, unpacked from the player's own ZIP.
+Source: "{tmp}\sd2\SCENARIO.SD2"; DestDir: "{app}\campaign\superdune2"; Flags: external ignoreversion; Check: WantSD2
+Source: "{tmp}\sd2\ENGLISH.SD2"; DestDir: "{app}\campaign\superdune2"; Flags: external ignoreversion; Check: WantSD2
 
 [Icons]
 Name: "{group}\Dune Dynasty"; Filename: "{app}\dunedynasty.exe"; WorkingDir: "{app}"
@@ -95,6 +103,10 @@ const
   FR_PRIVATE = $10;
   RequiredCount = 13;
 
+  { Super Dune II Classic v1.5g, as MrFlibble put it on ModDB, and where the RAR archive starts in its INSTALL.EXE. }
+  SD2ZipMD5 = 'fab4713744052cf5427d35a58950a4d7';
+  SD2RarStart = 29489;
+
   { Colours, as BGR: the dark brown of the game's menus, its gold, and a pale parchment. }
   clDeep = $00060C14;
   clPanel = $00081220;
@@ -107,6 +119,10 @@ var
   RequiredMD5: array[0..RequiredCount - 1] of String;
   DunePage: TInputDirWizardPage;
   StatusLabel: TNewStaticText;
+  SD2Page: TInputFileWizardPage;
+  SD2Box: TNewCheckBox;
+  SD2Caption: TNewStaticText;
+  SD2Label: TNewStaticText;
   TitleFontOK: Boolean;
 
 function AddFontResourceEx(Name: String; Flags: DWORD; Reserved: DWORD): Integer;
@@ -197,6 +213,101 @@ begin
   UpdateStatus;
 end;
 
+function SD2Zip: String;
+begin
+  Result := Trim(SD2Page.Values[0]);
+end;
+
+function WantSD2: Boolean;
+begin
+  Result := SD2Box.Checked;
+end;
+
+{ Why this file cannot be used, or nothing if it can. }
+function SD2Problem(Name: String): String;
+begin
+  Result := '';
+  if Name = '' then
+    Result := 'Choose your SD2CLASS.ZIP.'
+  else if not FileExists(Name) then
+    Result := 'There is no such file.'
+  else if CompareText(GetMD5OfFile(Name), SD2ZipMD5) <> 0 then
+    Result := 'This is not the SD2CLASS.ZIP of Super Dune II Classic v1.5g.';
+end;
+
+procedure UpdateSD2Status;
+var
+  Problem: String;
+begin
+  SD2Page.Edits[0].Enabled := WantSD2;
+  SD2Page.Buttons[0].Enabled := WantSD2;
+
+  if not WantSD2 then begin
+    SD2Label.Font.Color := clParchment;
+    SD2Label.Caption := 'Super Dune II will not be added. You can run this installer again later to add it.';
+    Exit;
+  end;
+
+  Problem := SD2Problem(SD2Zip);
+  if Problem = '' then begin
+    SD2Label.Font.Color := $0050E070;
+    SD2Label.Caption := 'Super Dune II Classic v1.5g found. Its missions will be added. ' +
+      'In the game, click the arrows next to the subtitle on the main menu to switch to them.';
+  end else begin
+    SD2Label.Font.Color := $005050FF;
+    SD2Label.Caption := Problem;
+  end;
+end;
+
+procedure SD2Changed(Sender: TObject);
+begin
+  UpdateSD2Status;
+end;
+
+procedure SD2CaptionClicked(Sender: TObject);
+begin
+  SD2Box.Checked := not SD2Box.Checked;
+  UpdateSD2Status;
+end;
+
+function FindSD2: String;
+begin
+  Result := ExpandConstant('{src}\SD2CLASS.ZIP');
+  if FileExists(Result) then
+    Exit;
+  Result := ExpandConstant('{%USERPROFILE}\Downloads\SD2CLASS.ZIP');
+  if not FileExists(Result) then
+    Result := '';
+end;
+
+{ The ZIP holds a DOS program with a RAR archive behind it: cut that out, and unpack it. }
+procedure UnpackSD2;
+var
+  Dir: String;
+  Exe, Rar: TFileStream;
+begin
+  Dir := ExpandConstant('{tmp}\sd2');
+  ForceDirectories(Dir);
+  ExtractArchive(SD2Zip, Dir, '', True, nil);
+
+  Exe := TFileStream.Create(Dir + '\INSTALL.EXE', fmOpenRead);
+  try
+    Rar := TFileStream.Create(Dir + '\sd2.rar', fmCreate);
+    try
+      Exe.Seek(SD2RarStart, soFromBeginning);
+      Rar.CopyFrom(Exe, Exe.Size - SD2RarStart, 65536);
+    finally
+      Rar.Free;
+    end;
+  finally
+    Exe.Free;
+  end;
+
+  ExtractArchive(Dir + '\sd2.rar', Dir, '', True, nil);
+  if not FileExists(Dir + '\SCENARIO.SD2') or not FileExists(Dir + '\ENGLISH.SD2') then
+    RaiseException('the missions are not in it');
+end;
+
 function LooksLikeDune(Dir: String): Boolean;
 begin
   Result := FileExists(AddBackslash(Dir) + 'DUNE.PAK') and FileExists(AddBackslash(Dir) + 'ENGLISH.PAK');
@@ -274,6 +385,7 @@ end;
 procedure InitializeWizard;
 var
   Start: String;
+  Down: Integer;
 begin
   WizardForm.Color := clDeep;
   WizardForm.InnerPage.Color := clDeep;
@@ -313,6 +425,55 @@ begin
 
   DunePage.Edits[0].OnChange := @DirChanged;
   UpdateStatus;
+
+  SD2Page := CreateInputFilePage(DunePage.ID,
+    'Super Dune II (optional)',
+    'Fan-made campaigns for the Fremen and the Sardaukar.',
+    'To add them you need SD2CLASS.ZIP, Super Dune II Classic v1.5g, which you can get from ModDB. ' +
+    'It is by Power C, Shadow Knight and MrFlibble, and is not included here.');
+  SD2Page.Add('SD2CLASS.ZIP:', 'ZIP files|*.zip|All files|*.*', '.zip');
+  Theme(SD2Page.Surface);
+
+  { A silent install shows no page, so it only adds what was asked for. }
+  Start := ExpandConstant('{param:SD2ZIP|}');
+  if (Start = '') and not WizardSilent then
+    Start := FindSD2;
+  SD2Page.Values[0] := Start;
+
+  SD2Box := TNewCheckBox.Create(SD2Page);
+  SD2Box.Parent := SD2Page.Surface;
+  SD2Box.Left := 0;
+  SD2Box.Top := SD2Page.PromptLabels[0].Top;
+  SD2Box.Width := ScaleX(17);   { A themed caption would be black on the dark page, so a label stands beside it. }
+  SD2Box.Height := ScaleY(17);
+  SD2Box.Checked := ExpandConstant('{param:SD2ZIP|}') <> '';
+  SD2Box.OnClick := @SD2Changed;
+
+  SD2Caption := TNewStaticText.Create(SD2Page);
+  SD2Caption.Parent := SD2Page.Surface;
+  SD2Caption.Left := SD2Box.Width + ScaleX(4);
+  SD2Caption.Top := SD2Box.Top + ScaleY(1);
+  SD2Caption.Caption := '&Add Super Dune II to the game';
+  SD2Caption.FocusControl := SD2Box;
+  SD2Caption.OnClick := @SD2CaptionClicked;
+  SD2Caption.Font.Color := clGold;
+
+  Down := ScaleY(26);
+  SD2Page.PromptLabels[0].Top := SD2Page.PromptLabels[0].Top + Down;
+  SD2Page.Edits[0].Top := SD2Page.Edits[0].Top + Down;
+  SD2Page.Buttons[0].Top := SD2Page.Buttons[0].Top + Down;
+
+  SD2Label := TNewStaticText.Create(SD2Page);
+  SD2Label.Parent := SD2Page.Surface;
+  SD2Label.AutoSize := False;
+  SD2Label.WordWrap := True;
+  SD2Label.Left := 0;
+  SD2Label.Width := SD2Page.SurfaceWidth;
+  SD2Label.Top := SD2Page.Edits[0].Top + SD2Page.Edits[0].Height + ScaleY(20);
+  SD2Label.Height := ScaleY(70);
+
+  SD2Page.Edits[0].OnChange := @SD2Changed;
+  UpdateSD2Status;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -321,6 +482,15 @@ var
   Stock: Integer;
 begin
   Result := True;
+
+  if (CurPageID = SD2Page.ID) and WantSD2 and not WizardSilent then begin
+    Missing := SD2Problem(SD2Zip);
+    if Missing <> '' then begin
+      MsgBox(Missing + #13#10#13#10 + 'Choose SD2CLASS.ZIP, or clear the tick to go on without Super Dune II.', mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+
   if CurPageID <> DunePage.ID then
     Exit;
 
@@ -354,5 +524,16 @@ begin
   Result := '';
   Missing := MissingFiles(Trim(DunePage.Values[0]));
   if Missing <> '' then
-    Result := 'The Dune II folder is missing:' + #13#10 + Missing + 'Run the installer again with /DUNEDIR="<folder>" or without /SILENT.';
+    Result := 'The Dune II folder is missing:' + #13#10 + Missing + 'Run the installer again with /DUNEDIR="<folder>" or without /SILENT.'
+  else if WantSD2 then begin
+    Result := SD2Problem(SD2Zip);
+    if Result <> '' then
+      Result := 'Super Dune II: ' + Result
+    else
+      try
+        UnpackSD2;
+      except
+        Result := 'Super Dune II could not be unpacked: ' + GetExceptionMessage;
+      end;
+  end;
 end;

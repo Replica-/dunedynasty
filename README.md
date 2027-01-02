@@ -256,14 +256,15 @@ You need your own copy of _Dune II_: the European release, version 1.07, in Engl
    - __Green__: all 13 data files are there, and are those of version 1.07.
    - __Gold__: all 13 are there, but some differ, as in a patched or repacked copy. It asks whether to go on; the game will probably work.
    - __Red__: files are missing, and it lists which. Choose another folder.
-5. Choose where to install the game, and whether you want a desktop shortcut, then click _Install_. The data files are copied into the game's `data` folder; nothing in your _Dune II_ folder is changed.
-6. Leave _Play Dune Dynasty now_ ticked, and click _Finish_.
+5. __Optional__: to play as the Fremen and the Sardaukar as well, tick _Add Super Dune II to the game_ and choose `SD2CLASS.ZIP` (see [Super Dune II](#super-dune-ii)). Leave it unticked to go on without.
+6. Choose where to install the game, and whether you want a desktop shortcut, then click _Install_. The data files are copied into the game's `data` folder; nothing in your _Dune II_ folder is changed.
+7. Leave _Play Dune Dynasty now_ ticked, and click _Finish_.
 
 To update, run the newer installer. To remove the game, use _Installed apps_ in the Windows settings. Your saved games and settings are in `%APPDATA%\Dune Dynasty`, apart from the game.
 
 __Without the installer__: unzip `DuneDynasty-Replica-<version>-windows-x64.zip` from the same page, copy the `.PAK` files of _Dune II_ into its `data` folder, and run `dunedynasty.exe`.
 
-__Without questions__: `DuneDynasty-Replica-<version>-setup.exe /SILENT /DUNEDIR="C:\path\to\Dune II"`
+__Without questions__: `DuneDynasty-Replica-<version>-setup.exe /SILENT /DUNEDIR="C:\path\to\Dune II"`, and to add Super Dune II as well, `/SD2ZIP="C:\path\to\SD2CLASS.ZIP"`
 
 __Building the installer__ (with Inno Setup 6): `python installer/make-art.py`, then `ISCC.exe /DDistDir=<built dist folder> installer\dunedynasty.iss`. It leaves out the `.PAK` files, but not the other files of _Dune II_, so make sure the `data` folder in there holds only `FILELIST.TXT`.
 
@@ -659,6 +660,16 @@ _Dune Dynasty_ supports various fan-made campaigns:
 These should be placed in the existing subdirectories inside the `campaign` directory. The location of this directory is the same as the `data` directory (see [Installation](#installation)).
 
 Click the arrows next to the __"The Building of a Dynasty"__ subtitle in the main menu to switch between campaigns.
+
+### Super Dune II
+
+_Super Dune II Classic_ v1.5g, by Power C, Shadow Knight and MrFlibble, has 22 missions each for the Fremen and the Sardaukar. In Replica mode the two houses are chosen on the same screen as the Atreides, the Ordos and the Harkonnen, and their saved games are in the same list. Count Hasimir Fenring is the mentat of the Sardaukar. Original mode has only the three houses of Dune II, and the missions of the Mercenaries are not used.
+
+It is not included: download `SD2CLASS.ZIP` from [its ModDB page](https://www.moddb.com/mods/super-dune-ii-classic/downloads/super-dune-ii-classic-v15g), and give it to the installer of this fork.
+
+To add it by hand, unpack `SD2CLASS.ZIP`, open `INSTALL.EXE` with an archiver that reads RAR (such as 7-Zip), and put `SCENARIO.SD2` and `ENGLISH.SD2` into `campaign/superdune2`.
+
+### Making a campaign
 
 You can also create your own campaigns.  A campaign should consist of
 a `META.INI` file, a `REGIONX.INI` file for each playable House, where X
