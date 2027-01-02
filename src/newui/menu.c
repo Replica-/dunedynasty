@@ -621,7 +621,7 @@ MainMenu_Draw(Widget *widget)
 	const ScreenDiv *div = &g_screenDiv[SCREENDIV_MENU];
 	const int right = SCREEN_WIDTH + (int)(div->x / div->scalex) - 2;
 
-	GUI_DrawText_Wrapper("Replica 1.0", right, SCREEN_HEIGHT - 9, painted ? 216 : 133, 0, 0x221);
+	GUI_DrawText_Wrapper("Replica.7", right, SCREEN_HEIGHT - 9, painted ? 216 : 133, 0, 0x221);
 }
 
 static void
