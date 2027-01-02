@@ -78,17 +78,22 @@ DayNight_Active(void)
 	return g_day_night;
 }
 
-float
-DayNight_Phase(void)
+/* The phase, with the days that have gone by added to it. */
+static double
+DN_Days(void)
 {
 	if (g_debugTimeOfDay >= 0.0f)
 		return g_debugTimeOfDay;
 
-	double t = (double)(g_timerGame - g_tickScenarioStart) / ((double)TICKS_PER_SECOND * DAYNIGHT_CYCLE_SECONDS);
-	if (t < 0.0)
-		t = 0.0;
+	const double t = (double)(g_timerGame - g_tickScenarioStart) / ((double)TICKS_PER_SECOND * DAYNIGHT_CYCLE_SECONDS);
 
-	return (float)fmod(PHASE_START + t, 1.0);
+	return PHASE_START + ((t < 0.0) ? 0.0 : t);
+}
+
+float
+DayNight_Phase(void)
+{
+	return (float)fmod(DN_Days(), 1.0);
 }
 
 static float
@@ -215,6 +220,14 @@ DN_Sun(float *sx, float *sy, float *length)
 	*length = 0.8f + 1.9f * (1.0f - sinf(PI_F * u)); /* Shortest at noon, long at the ends of the day. */
 }
 
+float
+DayNight_ShadowStrength(void)
+{
+	const float d = DayNight_Daylight();
+
+	return g_replicaMode ? DN_Smooth((d - 0.2f) / 0.8f) : d;
+}
+
 static void
 DN_Viewport(int *w, int *h, int *ox, int *oy)
 {
@@ -238,21 +251,14 @@ DN_IsSolidStructure(enum StructureType type)
 	return !Structure_SharesPoolElement(type);
 }
 
-/* A pixel-art ellipse, a row at a time. */
-static void
-DN_Ellipse(float cx, float cy, float rx, float ry, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
-{
-	Prim_FillEllipseRows_RGBA(cx, cy, rx, ry, r, g, b, a);
-}
-
 void
 DayNight_DrawShadows(void)
 {
 	if (!g_day_night)
 		return;
 
-	const float d = DayNight_Daylight();
-	if (d < 0.08f)
+	const float d = DayNight_ShadowStrength();
+	if (d < (g_replicaMode ? 0.01f : 0.08f))
 		return;
 
 	int w, h, ox, oy;
@@ -385,7 +391,7 @@ typedef struct Light {
 	int x, y;
 	float dx, dy;   /* Facing, for the headlights. */
 	int size;       /* Buildings: the larger side, in tiles. */
-	float strength; /* 0 to 1: buildings coming on after a power cut are dim at first. */
+	float strength; /* 0 to 1: lights that are just coming on are dim at first. */
 	float range;    /* Beams and muzzle flashes: how far they reach, 1 is the usual. */
 	enum LightKind kind;
 } Light;
@@ -466,6 +472,35 @@ DN_BuildingLight(const Structure *s)
 	return ((f >> 24) / 255.0f < b * 1.3f) ? b : b * 0.2f;
 }
 
+/* Replica mode: every crew switches its lights on at a moment of its own in the
+ * dusk, and off again in the dawn, and at another moment the next day.
+ */
+#define UNIT_LIGHT_FADE_SECONDS 0.6f
+
+static float
+DN_UnitLight(const Unit *u)
+{
+	if (!g_replicaMode)
+		return 1.0f;
+
+	/* Counted from the start of the dawn, so that the day does not change in the middle of it. */
+	const double days = DN_Days() + (1.0 - PHASE_DAWN_BEGIN);
+	const float p = (float)fmod(days, 1.0);
+	const float dawn = (1.0f - PHASE_DAWN_BEGIN) + PHASE_DAY_BEGIN;
+	const float dusk = PHASE_DUSK_BEGIN + (1.0f - PHASE_DAWN_BEGIN);
+	const float fade = UNIT_LIGHT_FADE_SECONDS / DAYNIGHT_CYCLE_SECONDS;
+
+	uint32_t h = ((uint32_t)u->o.index + 1) * 2654435761u ^ ((uint32_t)days + 1) * 2246822519u;
+	h ^= h >> 15;
+	h *= 2654435761u;
+	h ^= h >> 13;
+
+	const float off = dawn * (0.25f + 0.60f * (h & 0xFF) / 255.0f);
+	const float on = dusk + (PHASE_NIGHT_BEGIN - PHASE_DUSK_BEGIN) * (0.20f + 0.65f * ((h >> 8) & 0xFF) / 255.0f);
+
+	return (p < 0.5f * dusk) ? 1.0f - DN_Clamp01((p - off) / fade) : DN_Clamp01((p - on) / fade);
+}
+
 /* The muzzle flashes of the last few shots, wherever they were. */
 #define MAX_FLASHES 64
 #define FLASH_TICKS 16
@@ -538,6 +573,10 @@ DN_GatherLights(void)
 			continue;
 
 		const int first = s_numLights;
+		const float strength = (ui->movementType == MOVEMENT_WINGER) ? 1.0f : DN_UnitLight(u);
+
+		if (strength <= 0.0f)
+			continue;
 
 		if (ui->movementType == MOVEMENT_FOOT) {
 			/* A flashlight, pointing the way the soldier faces.  A squad has one wide light between them. */
@@ -561,6 +600,9 @@ DN_GatherLights(void)
 
 			DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_HEADLIGHT);
 		}
+
+		if (ui->movementType != MOVEMENT_WINGER && s_numLights > first)
+			s_lights[first].strength = strength;
 
 		if (DayNight_RadarHelpsLights(Unit_GetHouseID(u))) {
 			for (int i = first; i < s_numLights; i++)
@@ -606,83 +648,77 @@ DN_GatherLights(void)
 	DN_AddMuzzleFlashes();
 }
 
-/* A soft light: many discs, each a little smaller than the last, that each take a
- * small share of the darkness away.  At the middle they add up to the full amount,
- * and towards the edge there are fewer, so it fades out evenly with no visible ring.
- * Bigger lights get more rings, to keep each step as faint as in the small ones.
- */
+/* The gentle edge of a light is so faint that it may reach a little further. */
+#define LIGHT_EDGE 1.1f
+
+/* How strong a light is, t of the way in from its edge: it starts and ends gently, so that no edge shows. */
+static float
+DN_Falloff(float t)
+{
+	return DN_Smooth(t);
+}
+
+/* A soft light: the full amount at the middle, fading out to nothing at the edge. */
 static void
 DN_SoftLight(int cx, int cy, float radius, float amount, float darkness)
 {
-	int rings = (int)(radius / 4.0f);
-	rings = (rings < 6) ? 6 : (rings > 14) ? 14 : rings;
+	enum { RINGS = 12, POINTS = 48 };
+	float xy[RINGS * POINTS][2], alpha[RINGS];
 
-	const float each = darkness * amount / rings;
+	radius *= LIGHT_EDGE;
 
-	for (int i = 0; i < rings; i++) {
-		const float r = radius * (1.0f - (float)i / rings);
+	for (int i = 0; i < RINGS; i++) {
+		const float t = (float)i / RINGS;
 
-		DN_Ellipse((float)cx, (float)cy, r, r, 0, 0, 0, (unsigned char)(each + 0.5f));
+		alpha[i] = darkness * amount * DN_Falloff(t);
+
+		for (int s = 0; s < POINTS; s++) {
+			const float a = 2.0f * PI_F * s / POINTS;
+
+			xy[i * POINTS + s][0] = cx + radius * (1.0f - t) * cosf(a);
+			xy[i * POINTS + s][1] = cy + radius * (1.0f - t) * sinf(a);
+		}
 	}
+
+	Prim_FillGradient_RGBA(xy, alpha, RINGS, POINTS, (float)cx, (float)cy, darkness * amount, 0, 0, 0);
 }
 
 /* A beam of light: it starts as wide as the unit, at its front, and spreads from there, with
- * half the angle to each side of the direction dx,dy.  Like the soft lights it is many slices,
- * each a little smaller than the last, so that it fades towards the sides and the far end.  The
- * slices stay wide, or the beam would seem to have a thin one inside it.  With soft above 0 it
- * also fades in, over that distance before its front, with a round edge instead of a straight one.
+ * half the angle to each side of the direction dx,dy.  It is brightest along the middle, and
+ * fades out to the left and the right all the way, as well as towards the far end.  The bright
+ * part is wide, or the beam would seem to have a thin one inside it.  It also fades in, over
+ * the distance soft before its front.
  */
 static void
 DN_Beam(float cx, float cy, float dx, float dy, float front, float soft, float halfWidth, float length, float halfAngle, float amount, float darkness)
 {
-	enum { RINGS = 12, STEPS = 8 };
-	const float each = darkness * amount / RINGS;
+	enum { ROWS = 12, COLS = 17 };
+	float xy[ROWS * COLS][2], alpha[ROWS * COLS];
 
 	cx += dx * front;
 	cy += dy * front;
+	length *= LIGHT_EDGE;
+	halfWidth *= 1.4f;
+	halfAngle *= 1.35f;     /* The outer part is so faint that the beam looks as wide as it was. */
 
-	for (int i = 0; i < RINGS; i++) {
-		const float k = 1.0f - 0.85f * (float)i / RINGS;
-		const float r = length * k;
-		const float spread = halfAngle * (0.55f + 0.45f * k);
-		const float edge = (soft > 0.0f) ? 0.60f : 0.30f;       /* How much of the width is fading. */
-		const float side = halfWidth * (1.0f - edge + edge * k);
-		const float back = soft * (1.0f - (float)i / (RINGS - 1));
-		float px = 0.0f, py = 0.0f;
+	for (int i = 0; i < ROWS; i++) {
+		/* The first two rows are behind the front, the others go out to the far end. */
+		const float v = (float)(i - 2) / (ROWS - 3);
+		const float strength = (i < 2) ? 0.5f * i : DN_Falloff(1.0f - v);
 
-		/* Round the outline, in triangles from the middle of the front: first along the far
-		 * end, then back behind the front in half an ellipse, and to where it began.
-		 */
-		for (int s = 0; s <= 2 * STEPS + 1; s++) {
-			float along, across;
+		for (int s = 0; s < COLS; s++) {
+			const float u = 2.0f * (float)s / (COLS - 1) - 1.0f;
+			const float round = sqrtf(1.0f - u * u);
+			const float along = (i < 2) ? -soft * round * (1.0f - 0.5f * i) : cosf(halfAngle * u) * length * v;
+			const float across = halfWidth * u + ((i < 2) ? 0.0f : sinf(halfAngle * u) * length * v);
 
-			if (s <= STEPS) {
-				const float t = 2.0f * (float)s / STEPS - 1.0f;
-
-				along = cosf(spread * t) * r;
-				across = side * t + sinf(spread * t) * r;
-			} else {
-				const float a = PI_F * (float)(s - STEPS - 1) / STEPS;
-
-				along = -back * sinf(a);
-				across = side * cosf(a);
-			}
-
-			const float qx = cx + dx * along - dy * across, qy = cy + dy * along + dx * across;
-
-			if (s > 0)
-				Prim_FillTriangle_RGBA(cx, cy, px, py, qx, qy, 0, 0, 0, (unsigned char)(each + 0.5f));
-
-			px = qx;
-			py = qy;
+			xy[i * COLS + s][0] = cx + dx * along - dy * across;
+			xy[i * COLS + s][1] = cy + dy * along + dx * across;
+			alpha[i * COLS + s] = darkness * amount * strength * DN_Falloff((1.0f - fabsf(u)) / 0.75f);
 		}
-
-		/* Close it, at the left. */
-		const float fa = cosf(spread) * r, fc = -side - sinf(spread) * r;
-
-		Prim_FillTriangle_RGBA(cx, cy, px, py, cx + dx * fa - dy * fc, cy + dy * fa + dx * fc,
-				0, 0, 0, (unsigned char)(each + 0.5f));
 	}
+
+	Prim_FillMesh_RGBA(xy, alpha, ROWS, COLS, 0, 0, 0);
 }
 
 /* Units see three times as far as they used to, and the light is much stronger. */
@@ -701,17 +737,17 @@ DN_PaintLight(const Light *l, float darkness)
 	switch (l->kind) {
 		case LIGHT_HEADLIGHT:
 			/* A beam in front of the vehicle, as wide as it is, with no circle round it. */
-			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 0.0f, 6.0f * W, 31.0f * R - 5.0f, 0.62f * W, 0.85f, darkness);
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 7.0f, 6.0f * W, 31.0f * R - 5.0f, 0.62f * W, 0.85f * l->strength, darkness);
 			break;
 
 		case LIGHT_FOOT:
 			/* One soldier's flashlight: shorter, and wide as well. */
-			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 1.0f, 0.0f, 2.0f * W, 17.0f * R, 0.60f * W, 0.80f, darkness);
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 1.0f, 4.0f, 2.0f * W, 17.0f * R, 0.60f * W, 0.80f * l->strength, darkness);
 			break;
 
 		case LIGHT_SQUAD:
 			/* One light as wide as the squad, 30% wider and longer than that of one soldier. */
-			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 14.0f, 7.8f * W, 22.1f * R - 4.0f, 0.88f * W, 0.80f, darkness);
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 14.0f, 7.8f * W, 22.1f * R - 4.0f, 0.88f * W, 0.80f * l->strength, darkness);
 			break;
 
 		case LIGHT_FLYER:
@@ -834,10 +870,17 @@ DN_DrawMuzzleGlow(int ox, int oy, float night)
 		if (l->kind != LIGHT_MUZZLE)
 			continue;
 
-		for (int k = 1; k <= 8; k++) {
-			Prim_FillCircle_RGBA((float)(ox + l->x), (float)(oy + l->y), 3.4f * l->range * k, 255, 150, 50,
-					(unsigned char)(9.0f * l->strength * night + 0.5f));
+		enum { POINTS = 32 };
+		const float cx = (float)(ox + l->x), cy = (float)(oy + l->y);
+		const float none = 0.0f;
+		float xy[POINTS][2];
+
+		for (int s = 0; s < POINTS; s++) {
+			xy[s][0] = cx + 29.0f * l->range * cosf(2.0f * PI_F * s / POINTS);
+			xy[s][1] = cy + 29.0f * l->range * sinf(2.0f * PI_F * s / POINTS);
 		}
+
+		Prim_FillGradient_RGBA(xy, &none, 1, POINTS, cx, cy, 72.0f * l->strength * night, 255, 150, 50);
 	}
 
 	Prim_SetAdditive(false);

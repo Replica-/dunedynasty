@@ -551,6 +551,79 @@ Prim_FillTriangle_RGBA(float x1, float y1, float x2, float y2, float x3, float y
 	al_draw_filled_triangle(x1, y1, x2, y2, x3, y3, al_map_rgba(r, g, b, alpha));
 }
 
+void
+Prim_FillGradient_RGBA(float (*xy)[2], const float *alpha, int outlines, int num, float cx, float cy, float middle,
+		unsigned char r, unsigned char g, unsigned char b)
+{
+	enum { MAX_VERTICES = 6 * 512 };
+	static ALLEGRO_VERTEX v[MAX_VERTICES];
+	int n = 0;
+
+	for (int i = 0; i < outlines; i++) {
+		const bool last = (i + 1 == outlines);
+		const ALLEGRO_COLOR c0 = al_map_rgba_f(r / 255.0f, g / 255.0f, b / 255.0f, alpha[i] / 255.0f);
+		const ALLEGRO_COLOR c1 = al_map_rgba_f(r / 255.0f, g / 255.0f, b / 255.0f, (last ? middle : alpha[i + 1]) / 255.0f);
+
+		for (int s = 0; s < num; s++) {
+			const float *a = xy[i * num + s], *b0 = xy[i * num + (s + 1) % num];
+
+			if (n + 6 > MAX_VERTICES) {
+				al_draw_prim(v, NULL, NULL, 0, n, ALLEGRO_PRIM_TRIANGLE_LIST);
+				n = 0;
+			}
+
+			v[n++] = (ALLEGRO_VERTEX){ .x = a[0], .y = a[1], .color = c0 };
+			v[n++] = (ALLEGRO_VERTEX){ .x = b0[0], .y = b0[1], .color = c0 };
+
+			if (last) {
+				v[n++] = (ALLEGRO_VERTEX){ .x = cx, .y = cy, .color = c1 };
+			} else {
+				const float *c = xy[(i + 1) * num + s], *d = xy[(i + 1) * num + (s + 1) % num];
+
+				v[n++] = (ALLEGRO_VERTEX){ .x = d[0], .y = d[1], .color = c1 };
+				v[n++] = (ALLEGRO_VERTEX){ .x = a[0], .y = a[1], .color = c0 };
+				v[n++] = (ALLEGRO_VERTEX){ .x = d[0], .y = d[1], .color = c1 };
+				v[n++] = (ALLEGRO_VERTEX){ .x = c[0], .y = c[1], .color = c1 };
+			}
+		}
+	}
+
+	if (n > 0)
+		al_draw_prim(v, NULL, NULL, 0, n, ALLEGRO_PRIM_TRIANGLE_LIST);
+}
+
+void
+Prim_FillMesh_RGBA(float (*xy)[2], const float *alpha, int rows, int cols, unsigned char r, unsigned char g, unsigned char b)
+{
+	enum { MAX_VERTICES = 6 * 512 };
+	static ALLEGRO_VERTEX v[MAX_VERTICES];
+	int n = 0;
+
+	for (int i = 0; i + 1 < rows; i++) {
+		for (int s = 0; s + 1 < cols; s++) {
+			const int a = i * cols + s, c = a + cols;
+
+			/* Cut the other way on the left, so that both halves look the same. */
+			const int left[6] = { a, a + 1, c, a + 1, c + 1, c };
+			const int right[6] = { a, a + 1, c + 1, a, c + 1, c };
+			const int *corner = (2 * s < cols - 1) ? left : right;
+
+			if (n + 6 > MAX_VERTICES) {
+				al_draw_prim(v, NULL, NULL, 0, n, ALLEGRO_PRIM_TRIANGLE_LIST);
+				n = 0;
+			}
+
+			for (int k = 0; k < 6; k++) {
+				v[n++] = (ALLEGRO_VERTEX){ .x = xy[corner[k]][0], .y = xy[corner[k]][1],
+					.color = al_map_rgba_f(r / 255.0f, g / 255.0f, b / 255.0f, alpha[corner[k]] / 255.0f) };
+			}
+		}
+	}
+
+	if (n > 0)
+		al_draw_prim(v, NULL, NULL, 0, n, ALLEGRO_PRIM_TRIANGLE_LIST);
+}
+
 /* A ring in equal parts of different colours, clockwise from the top. */
 void
 Prim_FillRing_RGB(float cx, float cy, float r1, float r2, unsigned char (*rgb)[3], int num)

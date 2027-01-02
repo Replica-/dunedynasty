@@ -29,6 +29,7 @@
 #include "../net/server.h"
 #include "../opendune.h"
 #include "../patrol.h"
+#include "../daynight.h"
 #include "../replicamode.h"
 #include "../pool/pool.h"
 #include "../pool/pool_house.h"
@@ -2154,15 +2155,21 @@ Viewport_DrawAirUnit(const Unit *u)
 		Viewport_DrawCargo(u, cargo, x, y);
 
 	/* ENHANCEMENT -- Mimic the bug that caused carryall shadows to flicker. */
-	const int alpha = ((u->distanceToDestination & 0x1F) <= 0x1) ? 0x390 : 0x360;
+	int shadow = ((u->distanceToDestination & 0x1F) <= 0x1) ? 0x90 : 0x60;
 
-	if (HDModels_DrawAirUnit(u, screenX, screenY, ui->o.flags.hasShadow ? (alpha & 0xFF) : 0, crate)) {
+	/* No sun, no shadow. */
+	if (g_replicaMode)
+		shadow = (int)(shadow * DayNight_ShadowStrength());
+
+	const int alpha = 0x300 | (shadow & 0xF0);
+
+	if (HDModels_DrawAirUnit(u, screenX, screenY, ui->o.flags.hasShadow ? shadow : 0, crate)) {
 		if (striped)
 			Viewport_DrawFrigateStripes(u, screenX, screenY, angle, true);
 		return;
 	}
 
-	if (ui->o.flags.hasShadow) {
+	if (ui->o.flags.hasShadow && (shadow & 0xF0) != 0) {
 
 		if (smooth_rotation) {
 			Shape_DrawRemapRotate(index, Unit_GetHouseID(u),

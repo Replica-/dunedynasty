@@ -24,6 +24,12 @@ extern void Prim_FillRect_i(int x1, int y1, int x2, int y2, uint8 c);
 extern void Prim_FillRect_RGBA(float x1, float y1, float x2, float y2, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha);
 extern void Prim_FillRing_RGB(float cx, float cy, float r1, float r2, unsigned char (*rgb)[3], int num);
 extern void Prim_FillEllipseRows_RGBA(float cx, float cy, float rx, float ry, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha);
+/* One outline inside another, the biggest first, each of them num points round.  The alpha (0 to 255)
+ * goes evenly from that of one outline to that of the next, and from the last to the middle's at cx, cy.
+ */
+extern void Prim_FillGradient_RGBA(float (*xy)[2], const float *alpha, int outlines, int num, float cx, float cy, float middle, unsigned char r, unsigned char g, unsigned char b);
+/* A grid of points, a row at a time, each with its own alpha (0 to 255), which goes evenly from one to the next. */
+extern void Prim_FillMesh_RGBA(float (*xy)[2], const float *alpha, int rows, int cols, unsigned char r, unsigned char g, unsigned char b);
 extern void Prim_FillTriangle_RGBA(float x1, float y1, float x2, float y2, float x3, float y3, unsigned char r, unsigned char g, unsigned char b, unsigned char alpha);
 
 /* Additive blending (glowing fire) for the following primitives, or back to normal alpha blending. */

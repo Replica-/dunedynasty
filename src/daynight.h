@@ -38,6 +38,9 @@ extern void DayNight_RestoreFog(void);          /* Gives back the player's own f
 /* A gun or rocket fired here just now: it lights up the ground around the muzzle. */
 extern void DayNight_NoteMuzzleFlash(tile32 position, bool big);
 
+/* How strong shadows are, 1 in full day.  They go as the sun does, and are gone before it is quite dark. */
+extern float DayNight_ShadowStrength(void);
+
 extern void DayNight_DrawShadows(void);         /* Viewport, after the tiles, before the units. */
 extern void DayNight_DrawDarkness(void);        /* Viewport, over everything, with the lights. */
 extern void DayNight_DrawClock(void);           /* A dial in the corner of the map, after the interface. */
