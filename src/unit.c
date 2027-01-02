@@ -4929,7 +4929,8 @@ Unit_IsOffLimits(enum HouseType houseID, const Unit *target)
 	return g_replicaMode && target != NULL && target->o.type == UNIT_FRIGATE && House_IsHuman(houseID);
 }
 
-#define SCOUT_SIGHT 8    /* Tiles: quads and trikes. */
+#define SCOUT_SIGHT 8    /* Tiles: trikes. */
+#define QUAD_SIGHT 5
 
 /* The furthest any unit but the raider trike sees: it sees further than all of them. */
 static uint16
@@ -4945,15 +4946,18 @@ Unit_GetLongestSight(void)
 	return longest;
 }
 
-/* How far a unit sees, in tiles.  Replica: the scouts (quads and trikes) see far. */
+/* How far a unit sees, in tiles.  Replica: trikes see far, and quads further than most. */
 uint16
 Unit_GetSight(enum UnitType unitType)
 {
 	if (g_replicaMode && unitType == UNIT_RAIDER_TRIKE)
 		return Unit_GetLongestSight() + 1;
 
-	if (g_replicaMode && (unitType == UNIT_TRIKE || unitType == UNIT_QUAD))
+	if (g_replicaMode && unitType == UNIT_TRIKE)
 		return SCOUT_SIGHT;
+
+	if (g_replicaMode && unitType == UNIT_QUAD)
+		return QUAD_SIGHT;
 
 	return g_table_unitInfo[unitType].o.fogUncoverRadius;
 }

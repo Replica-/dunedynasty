@@ -77,7 +77,7 @@ __Gameplay / AI__
 - At night each vehicle has one wide headlight beam in front of its hull. A squad of infantry or troopers shares one wide light, and single soldiers carry a wide flashlight
 - While your radar is on, the lights of your units reach 20% further at night, and show you more of what is ahead
 - At night every shot lights up the ground around the muzzle for a moment
-- Quads and trikes see 8 tiles far, almost three times as far as a tank, and raider trikes 9, further than any other unit
+- Trikes see 8 tiles far, almost three times as far as a tank, and raider trikes 9, further than any other unit. Quads see 5
 - Fighting units on the ground have two more orders. Area Guard (E) makes them go for enemies that come near, and then return to their post. Patrol (P) sends them back and forth between where they are and a place you pick; they attack what comes into range on the way, then go on with their round (`--test-patrol` tests both)
 - A harvester costs you 100 credits more than it costs the computer
 - Wear from the sand stops at half of a unit's hitpoints, and units no longer talk as if they were under attack because of it
