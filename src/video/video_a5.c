@@ -5212,6 +5212,16 @@ VideoA5_RebuildPlayerHouse(void)
 
 		/* Icon padding is copied from the edges of neighbouring icons. */
 		IconConnectivity *connect = VideoA5_CreateIconConnectivities();
+
+		/* The buildings without a floor are made from the icons, so make them again. */
+		if (icon_texture_open != NULL) {
+			al_set_target_bitmap(icon_texture_open);
+			al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_ZERO);
+			al_draw_bitmap(icon_texture, 0, 0, 0);
+			VideoA5_OpenBuildingIcons(icon_texture_open);
+			VideoA5_DrawIconPadding(icon_texture_open, connect);
+		}
+
 		VideoA5_DrawIconPadding(icon_texture, connect);
 		free(connect);
 
