@@ -252,7 +252,7 @@ begin
   if Problem = '' then begin
     SD2Label.Font.Color := $0050E070;
     SD2Label.Caption := 'Super Dune II Classic v1.5g found. Its missions will be added. ' +
-      'In the game, click the arrows next to the subtitle on the main menu to switch to them.';
+      'In Replica mode you choose the two houses on the same screen as the others.';
   end else begin
     SD2Label.Font.Color := $005050FF;
     SD2Label.Caption := Problem;
