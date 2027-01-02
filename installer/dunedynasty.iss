@@ -397,6 +397,10 @@ begin
   Heading(WizardForm.WelcomeLabel1, 26);
   Heading(WizardForm.FinishedHeadingLabel, 22);
   Heading(WizardForm.PageNameLabel, 13);
+  { The title font is taller than the line it gets. }
+  WizardForm.PageNameLabel.Top := ScaleY(6);
+  WizardForm.PageNameLabel.Height := ScaleY(25);
+  WizardForm.PageDescriptionLabel.Top := ScaleY(33);
   WizardForm.PageDescriptionLabel.Font.Color := clParchment;
 
   DunePage := CreateInputDirPage(wpWelcome,
