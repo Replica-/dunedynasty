@@ -792,7 +792,7 @@ PickCampaign_Initialise(void)
 	Extras_AddTitle(String_Get_ByIndex(STR_HALL_OF_FAME), "choose a campaign");
 
 	for (int i = 0; i < g_campaign_total; i++) {
-		if (i == CAMPAIGNID_SKIRMISH || i == CAMPAIGNID_MULTIPLAYER)
+		if (i == CAMPAIGNID_SKIRMISH || i == CAMPAIGNID_MULTIPLAYER || Campaign_IsSuperDune2(i))
 			continue;
 
 		Extras_AddAction((i == CAMPAIGNID_DUNE_II) ? "Dune II" : g_campaign_list[i].name, (w - 2 * CHIP_GAP) / 3.0f, i);

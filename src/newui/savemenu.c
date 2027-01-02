@@ -33,6 +33,7 @@
 #include "../msglog.h"
 #include "../opendune.h"
 #include "../save.h"
+#include "../scenario.h"
 #include "../shape.h"
 #include "../string.h"
 #include "../timer/timer.h"
@@ -242,6 +243,9 @@ SaveMenu_FillSavegameDesc(bool save, Widget *scrollbar)
 				strftime(s_tileDate[i], sizeof(s_tileDate[i]), "%d %b %H:%M", tm);
 			al_destroy_fs_entry(f);
 		}
+
+		if (!save && !Campaign_HasSuperDune2() && Load_IsSuperDune2(filename))
+			snprintf(s_tileDate[i], sizeof(s_tileDate[i]), "Needs SD2 files");
 
 		SaveMenu_SplitName(i);
 	}
@@ -482,6 +486,13 @@ SaveMenu_SaveLoad_Click(bool save)
 					const WidgetScrollbar *ws = scrollbar->data;
 					const int entry = ws->scrollPosition + (key - 0x1E);
 					const ScrollbarItem *si = Scrollbar_GetItem(scrollbar, entry);
+
+					/* It cannot be played without the files of its missions. */
+					if (!Campaign_HasSuperDune2() && Load_IsSuperDune2(si->text)) {
+						GUI_Widget_MakeNormal(w2, false);
+						return 0;
+					}
+
 					LoadFile(si->text);
 					SaveMenu_FreeScrollbar();
 					Audio_LoadSampleSet(g_table_houseInfo[g_playerHouseID].sampleSet);

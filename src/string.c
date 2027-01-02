@@ -20,7 +20,9 @@
 #include "enhancement.h"
 #include "file.h"
 #include "house.h"
+#include "newui/mentat.h"
 #include "opendune.h"
+#include "replicamode.h"
 #include "scenario.h"
 #include "table/locale.h"
 
@@ -120,10 +122,77 @@ char *String_Get_ByIndex(uint16 stringID)
 	}
 }
 
+/* Descriptions of the houses that Dune II does not let the player choose. */
+static const char * const s_houseDescription[HOUSE_NEUTRAL] = {
+	[HOUSE_FREMEN] = "House Fremen\rThe Fremen are the free people of the deep desert of Arrakis. Hardened by sand and thirst, they ride the great worms, and have waited for generations to drive the strangers from their world.",
+	[HOUSE_SARDAUKAR] = "House Sardaukar\rFrom the harsh prison world of Salusa Secundus come the Sardaukar, the elite troops of the Emperor. Merciless and heavily armed, they have never lost a war, and the whole Empire fears them.",
+	[HOUSE_MERCENARY] = "House Mercenary\rThe Mercenaries have no world of their own. These soldiers of fortune fight for whoever pays the most, and have come to Arrakis because nothing in the universe is worth more than the spice.",
+};
+
+/* What the Sardaukar mentat, Count Hasimir Fenring, says in the Super Dune II campaign, where it was written for Radnor of House Harkonnen. */
+static const char * const s_sardaukarStrings[] = {
+	[4] = "I am Count Hasimir Fenring, Mentat to the Emperor. I will advise you and your Sardaukar. The Emperor wants this dusty little planet for himself. Build a refinery at the forward base we have given you, and gather 1000 credits for the campaign to come.",
+	[5] = "Your success is as I calculated. The Emperor is pleased, and will send you further.",
+	[7] = "Build a Windtrap to power your base, then a refinery to harvest the spice. Be advised: our spies report Atreides vermin in the area. Should they dare attack you, do not hesitate to wipe them out.",
+	[8] = "The Emperor now orders you into a more dangerous region. The worthless Mercenaries have settled there. Whether you eliminate them or gather 2700 credits in spice is up to you.",
+	[9] = "Your victory is a step towards the Emperor's uncontested rule of this planet. The spice you have taken will feed his war machine.",
+	[11] = "There are two ways to win this region: gather 2700 credits, or destroy every Mercenary building. Once you have an Outpost, build a Barracks, so that soldiers can guard your harvester. Expect small attacks.",
+	[13] = "Congratulations. The Emperor approves of the brutality with which you dispatched those arrogant fanatics. No one steals his spice and lives.",
+	[14] = "The fanatics are tough, are they not? They will never stop until all of them are exterminated. Purge the planet of the Fremen, and the Emperor's treasury will repay what you have spent.",
+	[15] = "Build a Light Factory early. The Fremen have one of their own, and House Atreides will send them help if you take too long.",
+	[19] = "The Fremen have tanks here. Build a Heavy Factory and bring tanks of your own, or you will not get near their base.",
+	[23] = "The Mercenary base is ringed with gun turrets. Build a Repair facility and keep your tanks in good order before you attack. Carryalls from a Hi-Tech factory will speed up your harvesting.",
+	[24] = "You are to proceed into yet another region crawling with Fremen, and the Emperor expects you to crush this particularly troublesome warband. Be warned: House Atreides has sent its own troops to guard the Fremen base.",
+	[27] = "The soldiers you meet here will mostly be Atreides, but it is the buildings that count. Destroy them all and the region is ours. Place Rocket Turrets around your own base.",
+	[28] = "House Ordos has hired more Mercenaries to do its dirty work, and this time it has sent its own troops to protect their base. Go back to the front at once. Drive them all out, and show the Ordos that their dubious wealth will not buy them victory!",
+	[31] = "Ordos troops and Rocket Turrets guard the Mercenary base. Your enemy can build Ornithopters, so place Rocket Turrets of your own.",
+	[32] = "The Emperor allows you to build a Palace, but he expects much in return. The Atreides and the Ordos have agreed on a cease-fire, and that means trouble. Both the Fremen and the Mercenaries have a large base in your next region. The Ordos and even the Harkonnen have a foothold there too. Trust none of them, and destroy every building.",
+	[33] = "You have handled the situation excellently, despite the treachery of the Harkonnen, who called themselves our friends and sent their troopers against us. The Emperor will remember it.",
+	[35] = "Deal with one base at a time. Your Palace can launch the Death Hand missile. It costs nothing and it will recharge, so use it whenever you can.",
+	[36] = "Only one last battle stands between the Emperor and this planet. All five of the others have united against us: Atreides, Ordos, Harkonnen, Fremen and Mercenaries. Each has a base in this region. Destroy every last one. The Emperor is counting on you, and will accept nothing less than complete victory.",
+	[39] = "They are all against you, and not one against another. Defend your base well, then take theirs one by one.",
+};
+
+/* What the Bene Gesserit says to the Fremen there, where it did not match her picture or the missions. */
+static const char * const s_fremenStrings[] = {
+	[4] = "Greetings, I am of the Bene Gesserit, and I speak for House Atreides. Together we will purge this planet of the foulness of the other Houses. The High Command wishes you to produce 1000 credits. You may earn credits by building a refinery and harvesting spice.",
+	[8] = "Greetings, I am honored to see you again. The High Command now requires that you produce 2700 credits in a new harvesting area. Unfortunately, we have confirmed the presence of a Sardaukar base in this region. If you can destroy it, that will serve us just as well. Good luck!",
+	[9] = "Well done! The Emperor's Sardaukar did not expect such resistance. The spice that you collected will help us greatly in our efforts.",
+	[11] = "There are two ways to win this region: gather 2700 credits, or destroy every Sardaukar building. Once you have an Outpost, build a Barracks, so that soldiers can guard your harvester.",
+	[13] = "Hurrah! Although I prefer defense, a fine offensive against a foe as troublesome as the Mercenaries is a joy to behold. House Atreides thanks you for your efforts!",
+	[15] = "Build a Light Factory early. The Mercenaries have one of their own, and more of their troops will arrive if you take too long.",
+	[19] = "The Mercenaries have tanks here. You need a Heavy Factory and tanks of your own. House Ordos may send them help.",
+	[23] = "Gun turrets guard the Sardaukar base. Build a Repair facility and keep your tanks in good order before you attack. Carryalls from a Hi-Tech factory will speed up your harvesting.",
+	[27] = "The Mercenaries have Rocket Turrets around a large base. Place some around your own, and remember that it is their buildings that count. Destroy them all and the region is ours.",
+	[31] = "The Sardaukar can build Ornithopters, so place Rocket Turrets around your base. Their own base is guarded by them too.",
+	[35] = "Deal with one base at a time. Your Palace can call Fremen warriors from the desert. It costs nothing and it will recharge, so use it whenever you can.",
+	[39] = "Four enemies hold this region, and they will not fight each other. Defend your base well, then take theirs one by one.",
+};
+
 const char *
 String_GetMentatString(enum HouseType houseID, int stringID)
 {
-	return s_strings_mentat[houseID][stringID];
+	char *str = s_strings_mentat[houseID][stringID];
+
+	if (!g_replicaMode || g_gameConfig.language != LANGUAGE_ENGLISH)
+		return str;
+
+	/* The three great houses are described by Dune II. */
+	if (stringID == 0 && houseID > HOUSE_ORDOS && houseID < HOUSE_NEUTRAL
+			&& str == String_Get_ByIndex(STR_ORDERS_HARKONNEN_0 + 40 * g_table_houseRemap6to3[houseID]))
+		return s_houseDescription[houseID];
+
+	/* In Super Dune II, Radnor of House Harkonnen speaks to the Sardaukar. */
+	if (houseID == HOUSE_SARDAUKAR && stringID < (int)lengthof(s_sardaukarStrings) && s_sardaukarStrings[stringID] != NULL
+			&& Mentat_GetForHouse(houseID) == MENTAT_SARDAUKAR
+			&& Campaign_IsSuperDune2(g_campaign_selected))
+		return s_sardaukarStrings[stringID];
+
+	if (houseID == HOUSE_FREMEN && stringID < (int)lengthof(s_fremenStrings) && s_fremenStrings[stringID] != NULL
+			&& Campaign_IsSuperDune2(g_campaign_selected))
+		return s_fremenStrings[stringID];
+
+	return str;
 }
 
 /**

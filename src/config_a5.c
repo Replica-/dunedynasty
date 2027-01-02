@@ -310,6 +310,8 @@ Config_GetCampaign(void)
 	if (g_campaign_selected == CAMPAIGNID_SKIRMISH
 	 || g_campaign_selected == CAMPAIGNID_MULTIPLAYER)
 		g_campaign_selected = CAMPAIGNID_DUNE_II;
+
+	Campaign_SelectSuperDune2(false);
 }
 
 /* We save the current campaign completion progress at the end of

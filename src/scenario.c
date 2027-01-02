@@ -291,7 +291,55 @@ Campaign_CustomCampaignsAvailable(void)
 	/* No additional campaigns installed.  Only
 	* CAMPAIGNID_DUNE_II, CAMPAIGNID_SKIRMISH, CAMPAIGNID_MULTIPLAYER.
 	*/
-	return g_campaign_total > CAMPAIGNID_MULTIPLAYER + 1;
+	for (int i = CAMPAIGNID_MULTIPLAYER + 1; i < g_campaign_total; i++) {
+		if (!Campaign_IsSuperDune2(i))
+			return true;
+	}
+
+	return false;
+}
+
+/* The missions of the Fremen and the Sardaukar.  They are not a game of their own: the houses are
+ * chosen next to those of Dune II, and the saved games and the hall of fame are shared with it.
+ */
+bool
+Campaign_IsSuperDune2(int campaignID)
+{
+	return campaignID > CAMPAIGNID_MULTIPLAYER && campaignID < g_campaign_total
+		&& strcasecmp(g_campaign_list[campaignID].dir_name, "superdune2/") == 0;
+}
+
+bool
+Campaign_HasSuperDune2(void)
+{
+	for (int i = CAMPAIGNID_MULTIPLAYER + 1; i < g_campaign_total; i++) {
+		if (Campaign_IsSuperDune2(i))
+			return true;
+	}
+
+	return false;
+}
+
+/* Goes from Dune II to the missions of Super Dune II, or back.  Any other campaign stays. */
+bool
+Campaign_SelectSuperDune2(bool superDune2)
+{
+	if (g_campaign_selected != CAMPAIGNID_DUNE_II && !Campaign_IsSuperDune2(g_campaign_selected))
+		return !superDune2;
+
+	if (!superDune2) {
+		g_campaign_selected = CAMPAIGNID_DUNE_II;
+		return true;
+	}
+
+	for (int i = CAMPAIGNID_MULTIPLAYER + 1; i < g_campaign_total; i++) {
+		if (Campaign_IsSuperDune2(i)) {
+			g_campaign_selected = i;
+			return true;
+		}
+	}
+
+	return false;
 }
 
 static enum MusicID

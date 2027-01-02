@@ -403,7 +403,9 @@ Sprites_InitMentat(enum MentatID mentatID)
 	if (mentatID == MENTAT_CUSTOM) {
 		Sprites_Load(SEARCHDIR_CAMPAIGN_DIR, shapes[g_playerHouseID], SHAPE_MENTAT_EYES, SHAPE_MENTAT_EYES + 15 - 1);
 	} else {
-		const enum HouseType houseID = (mentatID == MENTAT_BENE_GESSERIT) ? HOUSE_MERCENARY : (enum HouseType)mentatID;
+		/* The Sardaukar mentat has no shapes, only detailed pictures, so any will do. */
+		const enum HouseType houseID = (mentatID == MENTAT_BENE_GESSERIT) ? HOUSE_MERCENARY
+			: (mentatID == MENTAT_SARDAUKAR) ? HOUSE_HARKONNEN : (enum HouseType)mentatID;
 		Sprites_Load(SEARCHDIR_GLOBAL_DATA_DIR, shapes[houseID], SHAPE_MENTAT_EYES, SHAPE_MENTAT_EYES + 15 - 1);
 	}
 

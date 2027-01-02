@@ -59,6 +59,8 @@ extern void Mentat_LoadHelpSubjects(struct Widget *scrollbar, bool init, enum Se
 
 extern enum MentatID Mentat_InitFromString(const char *str, enum HouseType houseID);
 
+extern enum MentatID Mentat_GetForHouse(enum HouseType houseID);
+extern void Mentat_GetPartSize(enum MentatID mentatID, int part, int *width, int *height);
 extern void Mentat_GetEyePositions(enum MentatID mentatID, int *left, int *top, int *right, int *bottom);
 extern void Mentat_GetMouthPositions(enum MentatID mentatID, int *left, int *top, int *right, int *bottom);
 extern void Mentat_DrawBackground(enum MentatID mentatID);

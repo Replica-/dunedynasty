@@ -122,6 +122,7 @@ static bool Load_Main(FILE *fp)
 
 		switch (BETOH32(header)) {
 			case CC_NAME: break; /* 'NAME' chunk is of no interest to us */
+			case CC_DDSD: break; /* Looked for before loading. */
 			case CC_DDSP: break; /* The picture is for the list of saved games. */
 			case CC_INFO: break; /* 'INFO' chunk is already read */
 			case CC_MAP : if (!Map_Load      (fp, length)) return false; load_map  = true; Map_Load2Fallback(); break;
@@ -213,6 +214,24 @@ static bool Load_Main(FILE *fp)
 	return true;
 }
 
+/* Whether the game is a mission of Super Dune II, whose games are listed with those of Dune II. */
+bool
+Load_IsSuperDune2(const char *filename)
+{
+	FILE *fp = File_Open_CaseInsensitive(SEARCHDIR_PERSONAL_DATA_DIR, filename, "rb");
+	bool found = false;
+
+	if (fp == NULL)
+		return false;
+
+	/* After 'FORM', its length and 'SCEN'. */
+	if (fseek(fp, 12, SEEK_SET) == 0)
+		found = (Load_FindChunk(fp, CC_DDSD) != 0);
+
+	fclose(fp);
+	return found;
+}
+
 bool
 LoadFile(const char *filename)
 {
@@ -231,6 +250,11 @@ LoadFile(const char *filename)
 		exit(0);
 
 		return false;
+	}
+
+	if (g_campaign_selected == CAMPAIGNID_DUNE_II || Campaign_IsSuperDune2(g_campaign_selected)) {
+		Campaign_SelectSuperDune2(Load_IsSuperDune2(filename));
+		Campaign_Load();
 	}
 
 	Sprites_LoadTiles();

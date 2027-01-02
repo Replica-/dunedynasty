@@ -62,7 +62,9 @@
 #include "../hdmodels.h"
 #include "../input/input_a5.h"
 #include "../input/mouse.h"
+#include "../house.h"
 #include "../map.h"
+#include "../newui/mentat.h"
 #include "../newui/strategicmap.h"
 #include "../newui/viewport.h"
 #include "../opendune.h"
@@ -1679,7 +1681,8 @@ VideoA5_ExportCPS(enum SearchDirectory dir, const char *filename, unsigned char 
 
 	VideoA5_ReadPalette(use_benepal ? "BENE.PAL" : "IBM.PAL");
 	memset(buf, 0, SCREEN_WIDTH * SCREEN_HEIGHT);
-	Sprites_LoadImage(dir, filename, SCREEN_1, NULL);
+	/* Dune II has no picture of a Sardaukar mentat, only gfx/hires does: the room is the Harkonnen one. */
+	Sprites_LoadImage(dir, strcmp(filename, "MENTATE.CPS") == 0 ? "MENTATH.CPS" : filename, SCREEN_1, NULL);
 	VideoA5_CopyBitmap(SCREEN_WIDTH, buf, cps->bmp, BLACK_COLOUR_0);
 	VideoA5_ReadPalette("IBM.PAL");
 
@@ -1889,7 +1892,7 @@ VideoA5_GetHiresPicture(CPSStore *cps)
  * the original picture.  Returns false if there is no such picture.
  */
 bool
-VideoA5_DrawMentatPart(const char *filename, enum ShapeID first, int part, int x, int y)
+VideoA5_DrawMentatPart(const char *filename, enum MentatID mentatID, int part, int x, int y)
 {
 	CPSStore *cps = VideoA5_LoadCPS(SEARCHDIR_GLOBAL_DATA_DIR, filename);
 
@@ -1905,19 +1908,20 @@ VideoA5_DrawMentatPart(const char *filename, enum ShapeID first, int part, int x
 		return false;
 
 	int width = 1, height = 0, top = 0;
+	int w, h;
 
 	for (int i = 0; i < 15; i++) {
 		if (i == part)
 			top = height;
 
-		width = max(width, Shape_Width(first + i));
-		height += Shape_Height(first + i) + 1;
+		Mentat_GetPartSize(mentatID, i, &w, &h);
+		width = max(width, w);
+		height += h + 1;
 	}
 
 	const float zx = (float)al_get_bitmap_width(cps->parts) / width;
 	const float zy = (float)al_get_bitmap_height(cps->parts) / height;
-	const int w = Shape_Width(first + part);
-	const int h = Shape_Height(first + part);
+	Mentat_GetPartSize(mentatID, part, &w, &h);
 
 	al_draw_scaled_bitmap(cps->parts, 0, zy * top, zx * w, zy * h, x, y, w, h, 0);
 	return true;
@@ -4405,6 +4409,9 @@ VideoA5_DrawHouseFilm(const char *name, float x, float y, float w, float h)
 		{ "FARTR.WSA",  0x70, 0xB0, 0xFF },
 		{ "FHARK.WSA",  0x90, 0x08, 0x04 },
 		{ "FORDOS.WSA", 0x60, 0xB0, 0xFF },
+		{ "FFREMN.WSA", 0xE0, 0x90, 0x40 },
+		{ "FSARD.WSA",  0xB0, 0x70, 0xE0 },
+		{ "FMERC.WSA",  0xD0, 0xC0, 0x50 },
 	};
 	const int turn_ticks = 12 * 60;
 
@@ -4455,6 +4462,61 @@ VideoA5_DrawHouseFilm(const char *name, float x, float y, float w, float h)
 			al_map_rgb(houses[house].r, houses[house].g, houses[house].b));
 
 	return true;
+}
+
+/* Whether there is a more detailed picture in gfx/hires for a CPS file. */
+bool
+VideoA5_HasHiresPicture(const char *filename)
+{
+	char path[PATH_MAX];
+
+	snprintf(path, sizeof(path), "%s/gfx/hires/%s.png", g_dune_data_dir, filename);
+	return al_filename_exists(path);
+}
+
+/* Whether a house has a repainted film. */
+bool
+VideoA5_HasHouseFilm(const char *name)
+{
+	ALLEGRO_BITMAP *crest = VideoA5_LoadHouseFilmPart(name, "crest.png");
+	const bool found = (crest != NULL);
+
+	al_destroy_bitmap(crest);
+	return found;
+}
+
+static ALLEGRO_BITMAP *
+VideoA5_GetHouseShield(enum HouseType houseID)
+{
+	static ALLEGRO_BITMAP *s_shield[HOUSE_NEUTRAL];
+	static bool s_loaded[HOUSE_NEUTRAL];
+
+	if (!s_loaded[houseID]) {
+		const int flags = al_get_new_bitmap_flags();
+
+		s_loaded[houseID] = true;
+		al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP | ALLEGRO_MIN_LINEAR | ALLEGRO_MAG_LINEAR | ALLEGRO_MIPMAP);
+		s_shield[houseID] = VideoA5_LoadHouseFilmPart(House_GetWSAHouseFilename(houseID), "shield.png");
+		al_set_new_bitmap_flags(flags);
+	}
+
+	return s_shield[houseID];
+}
+
+bool
+VideoA5_HasHouseShield(enum HouseType houseID)
+{
+	return VideoA5_GetHouseShield(houseID) != NULL;
+}
+
+/* The shield of a house on the screen of the house selection: 96 by 100 in Dune II's picture. */
+void
+VideoA5_DrawHouseShield(enum HouseType houseID, float x, float y, float w, float h)
+{
+	ALLEGRO_BITMAP *shield = VideoA5_GetHouseShield(houseID);
+
+	if (shield != NULL)
+		al_draw_scaled_bitmap(shield, 0, 0, al_get_bitmap_width(shield), al_get_bitmap_height(shield), x, y, w, h, 0);
 }
 
 /* Whether this is the repainted film of a house that was drawn last. */

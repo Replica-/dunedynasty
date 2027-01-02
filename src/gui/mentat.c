@@ -130,6 +130,7 @@ GUI_Mentat_Animation(enum MentatID mentatID, uint16 speakingMode)
 				}
 				break;
 			case MENTAT_BENE_GESSERIT:
+			case MENTAT_SARDAUKAR:
 			case MENTAT_CUSTOM:
 			case MENTAT_MAX:
 				break;

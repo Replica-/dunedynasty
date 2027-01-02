@@ -176,7 +176,8 @@ File_MakeCompleteFilename(char *buf, size_t len, enum SearchDirectory dir, const
 			i = snprintf(buf, len, "%s/%s/", g_dune_data_dir, DUNE2_CAMPAIGN_PREFIX);
 		}
 	} else if (dir == SEARCHDIR_PERSONAL_DATA_DIR) {
-		i = snprintf(buf, len, "%s/%s/%s", g_personal_data_dir, DUNE2_SAVE_PREFIX, g_campaign_list[g_campaign_selected].dir_name);
+		i = snprintf(buf, len, "%s/%s/%s", g_personal_data_dir, DUNE2_SAVE_PREFIX,
+				Campaign_IsSuperDune2(g_campaign_selected) ? "" : g_campaign_list[g_campaign_selected].dir_name);
 	}
 
 	strncpy(buf + i, filename, len - i);

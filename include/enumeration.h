@@ -60,6 +60,7 @@ enum MentatID {
 	MENTAT_CYRIL,
 	MENTAT_AMMON,
 	MENTAT_BENE_GESSERIT,
+	MENTAT_SARDAUKAR,         /* Not in Dune II: all of his art is in gfx/hires. */
 	MENTAT_CUSTOM,
 	MENTAT_MAX
 };

@@ -23,6 +23,7 @@
 #include "../ini.h"
 #include "../input/input.h"
 #include "../opendune.h"
+#include "../replicamode.h"
 #include "../shape.h"
 #include "../string.h"
 #include "../timer/timer.h"
@@ -41,7 +42,8 @@ static const MentatData mentat_data[MENTAT_MAX - 1] = {
 	{ 0x20,0x58, 0x20,0x68, 0x80,0x68, 0x00,0x00 }, /* Radnor. */
 	{ 0x28,0x50, 0x28,0x60, 0x80,0x80, 0x48,0x98 }, /* Cyril. */
 	{ 0x10,0x50, 0x10,0x60, 0x80,0x80, 0x58,0x90 }, /* Ammon. */
-	{ 0x40,0x50, 0x38,0x60, 0x00,0x00, 0x00,0x00 }  /* Bene Gesserit. */
+	{ 0x40,0x50, 0x38,0x60, 0x00,0x00, 0x00,0x00 }, /* Bene Gesserit. */
+	{ 26,84, 32,112, 125,130, 0x00,0x00 }           /* Count Fenring. */
 };
 
 static MentatData custom_mentat_data[HOUSE_NEUTRAL] = {
@@ -199,8 +201,34 @@ Mentat_InitFromString(const char *str, enum HouseType houseID)
 	else if (strcasecmp(str, "Radnor") == 0)  return MENTAT_RADNOR;
 	else if (strcasecmp(str, "Cyril") == 0)   return MENTAT_CYRIL;
 	else if (strcasecmp(str, "Ammon") == 0)   return MENTAT_AMMON;
+	else if (strcasecmp(str, "Sardaukar") == 0) return MENTAT_SARDAUKAR;
 
 	return g_table_houseInfo_original[houseID].mentat;
+}
+
+/* The Sardaukar mentat only speaks in Replica mode, and only if his pictures are there. */
+enum MentatID
+Mentat_GetForHouse(enum HouseType houseID)
+{
+	const enum MentatID mentatID = g_table_houseInfo[houseID].mentat;
+
+	if (mentatID == MENTAT_SARDAUKAR && !(g_replicaMode && Video_HasHiresPicture("MENTATE.CPS")))
+		return MENTAT_RADNOR;
+
+	return mentatID;
+}
+
+/* The size of one of the 15 moving parts: five of eyes, five of mouths, the shoulder, four of hands. */
+void
+Mentat_GetPartSize(enum MentatID mentatID, int part, int *width, int *height)
+{
+	if (mentatID == MENTAT_SARDAUKAR) {
+		*width  = (part < 5) ? 41 : (part < 10) ? 34 : (part == 10) ? 27 : 1;
+		*height = (part < 5) ? 11 : (part < 10) ? 22 : (part == 10) ? 36 : 1;
+	} else {
+		*width  = Shape_Width(SHAPE_MENTAT_EYES + part);
+		*height = Shape_Height(SHAPE_MENTAT_EYES + part);
+	}
 }
 
 void
@@ -210,8 +238,10 @@ Mentat_GetEyePositions(enum MentatID mentatID, int *left, int *top, int *right, 
 
 	*left = mentat->eyesX;
 	*top = mentat->eyesY;
-	*right = *left + Shape_Width(SHAPE_MENTAT_EYES);
-	*bottom = *top + Shape_Height(SHAPE_MENTAT_EYES);
+	int width, height;
+	Mentat_GetPartSize(mentatID, 0, &width, &height);
+	*right = *left + width;
+	*bottom = *top + height;
 }
 
 void
@@ -221,8 +251,10 @@ Mentat_GetMouthPositions(enum MentatID mentatID, int *left, int *top, int *right
 
 	*left = mentat->mouthX;
 	*top = mentat->mouthY;
-	*right = *left + Shape_Width(SHAPE_MENTAT_MOUTH);
-	*bottom = *top + Shape_Height(SHAPE_MENTAT_MOUTH);
+	int width, height;
+	Mentat_GetPartSize(mentatID, SHAPE_MENTAT_MOUTH - SHAPE_MENTAT_EYES, &width, &height);
+	*right = *left + width;
+	*bottom = *top + height;
 }
 
 static const char *const s_background[HOUSE_NEUTRAL] = {
@@ -230,10 +262,13 @@ static const char *const s_background[HOUSE_NEUTRAL] = {
 	"MENTATF.CPS", "MENTATS.CPS", "MENTATM.CPS"
 };
 
-static enum HouseType
-Mentat_GetBackgroundHouse(enum MentatID mentatID)
+static const char *
+Mentat_GetBackground(enum MentatID mentatID)
 {
-	return (mentatID == MENTAT_BENE_GESSERIT) ? HOUSE_MERCENARY : (enum HouseType)mentatID;
+	if (mentatID == MENTAT_SARDAUKAR)
+		return "MENTATE.CPS";
+
+	return s_background[(mentatID == MENTAT_BENE_GESSERIT) ? HOUSE_MERCENARY : (enum HouseType)mentatID];
 }
 
 /* Eyes, mouth, shoulder and hands: the more detailed ones, if the picture has them. */
@@ -241,7 +276,10 @@ static void
 Mentat_DrawPart(enum MentatID mentatID, enum ShapeID shapeID, int x, int y)
 {
 	if (mentatID != MENTAT_CUSTOM
-			&& Video_DrawMentatPart(s_background[Mentat_GetBackgroundHouse(mentatID)], SHAPE_MENTAT_EYES, shapeID - SHAPE_MENTAT_EYES, x, y))
+			&& Video_DrawMentatPart(Mentat_GetBackground(mentatID), mentatID, shapeID - SHAPE_MENTAT_EYES, x, y))
+		return;
+
+	if (mentatID == MENTAT_SARDAUKAR)
 		return;
 
 	Shape_Draw(shapeID, x, y, 0, 0);
@@ -256,7 +294,7 @@ Mentat_DrawBackground(enum MentatID mentatID)
 	if (mentatID == MENTAT_CUSTOM) {
 		Video_DrawCPSFill(SEARCHDIR_CAMPAIGN_DIR, s_background[g_playerHouseID]);
 	} else {
-		Video_DrawCPSFill(SEARCHDIR_GLOBAL_DATA_DIR, s_background[Mentat_GetBackgroundHouse(mentatID)]);
+		Video_DrawCPSFill(SEARCHDIR_GLOBAL_DATA_DIR, Mentat_GetBackground(mentatID));
 	}
 }
 
@@ -302,7 +340,7 @@ Mentat_Draw(enum MentatID mentatID)
 	assert(mentatID < MENTAT_MAX);
 
 	if (mentatID != MENTAT_CUSTOM)
-		Video_DrawMentatFront(s_background[Mentat_GetBackgroundHouse(mentatID)]);
+		Video_DrawMentatFront(Mentat_GetBackground(mentatID));
 
 	Mentat_DrawEyes(mentatID);
 	Mentat_DrawMouth(mentatID);
@@ -430,6 +468,10 @@ MentatBriefing_InitWSA(enum HouseType houseID, int scenarioID, enum BriefingEntr
 		}
 
 		Mentat_LoadWSA(mentat, wsaFilename);
+
+		/* Their own crest and planet, if there are repainted ones. */
+		if (g_replicaMode && Video_HasHouseFilm(House_GetWSAHouseFilename(houseID)))
+			snprintf(mentat->wsa_name, sizeof(mentat->wsa_name), "%s", House_GetWSAHouseFilename(houseID));
 	} else {
 		char filename[16];
 		snprintf(filename, sizeof(filename), "SCEN%c%03d.INI", g_table_houseInfo[houseID].name[0], scenarioID);
@@ -542,7 +584,7 @@ MentatSecurity_CorrectLoop(MentatState *mentat, int64_t blink_start)
 	if (curr_ticks >= mentat->speaking_timer)
 		mentat->speaking_mode = 0;
 
-	GUI_Mentat_Animation(g_table_houseInfo[g_playerHouseID].mentat, mentat->speaking_mode);
+	GUI_Mentat_Animation(Mentat_GetForHouse(g_playerHouseID), mentat->speaking_mode);
 
 	if (Input_IsInputAvailable()) {
 		if (!(Input_GetNextKey() & SCANCODE_RELEASE))
@@ -642,7 +684,7 @@ MentatHelp_Tick(MentatState *mentat)
 		mentat->speaking_mode = 0;
 	}
 
-	GUI_Mentat_Animation(g_table_houseInfo[g_playerHouseID].mentat, mentat->speaking_mode);
+	GUI_Mentat_Animation(Mentat_GetForHouse(g_playerHouseID), mentat->speaking_mode);
 
 	if (mentat->state == MENTAT_SHOW_CONTENTS) {
 		const int widgetID = GUI_Widget_HandleEvents(g_widgetMentatTail);

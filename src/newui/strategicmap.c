@@ -18,6 +18,7 @@
 #include "../ini.h"
 #include "../input/mouse.h"
 #include "../opendune.h"
+#include "../replicamode.h"
 #include "../scenario.h"
 #include "../sprites.h"
 #include "../string.h"
@@ -138,7 +139,7 @@ StrategicMap_DrawBackground(enum HouseType houseID)
 	const unsigned int emblem = g_campaign_list[g_campaign_selected].mapmach_cps[houseID];
 
 	/* Only Dune II's own screen is repainted: a campaign's may look different. */
-	if (g_campaign_list[g_campaign_selected].dir_name[0] == '\0'
+	if ((g_campaign_selected == CAMPAIGNID_DUNE_II || (g_replicaMode && Campaign_IsSuperDune2(g_campaign_selected)))
 			&& ConquestA5_DrawFrame(emblem, houseID, conquest - CPS_CONQUEST_EN))
 		return;
 

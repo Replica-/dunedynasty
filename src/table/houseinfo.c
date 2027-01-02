@@ -94,7 +94,7 @@ const HouseInfo g_table_houseInfo_original[HOUSE_NEUTRAL] = {
 		/* musicLose            */ MUSIC_LOSE_HARKONNEN,
 		/* musicBriefing        */ MUSIC_BRIEFING_HARKONNEN,
 		/* voiceFilename        */ "asard.voc",
-		/* mentat               */ MENTAT_RADNOR,
+		/* mentat               */ MENTAT_SARDAUKAR,
 		/* sampleSet            */ SAMPLESET_HARKONNEN,
 		/* superWeapon          */ { .deathhand = 0 },
 	},

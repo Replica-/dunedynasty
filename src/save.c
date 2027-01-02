@@ -69,6 +69,15 @@ static bool Save_Chunk(FILE *fp, const char *header, bool (*saveProc)(FILE *fp))
 	return true;
 }
 
+/* Its presence is what counts. */
+static bool
+Save_SuperDune2(FILE *fp)
+{
+	const uint8 one = 1;
+
+	return fwrite(&one, 1, 1, fp) == 1;
+}
+
 static unsigned char s_picture[SAVE_PICTURE_SIZE];
 
 static bool
@@ -137,6 +146,7 @@ Save_Main(FILE *fp, const char *description)
 	if (!Save_Chunk(fp, "DDAI", &BrutalAI_Save)) return false;
 	if (!Save_Chunk(fp, "DDRM", &ReplicaMode_Save)) return false;
 	if (!Save_Chunk(fp, "DDPT", &Patrol_Save)) return false;
+	if (Campaign_IsSuperDune2(g_campaign_selected) && !Save_Chunk(fp, "DDSD", &Save_SuperDune2)) return false;
 	if (VideoA5_GetSavePicture(s_picture) && !Save_Chunk(fp, "DDSP", &Save_Picture)) return false;
 
 	/* Write the total length of all data in the FORM chunk */

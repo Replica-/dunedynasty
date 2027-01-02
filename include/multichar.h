@@ -36,6 +36,7 @@ enum {
 	CC_DDM3 = FOURCC('D','D','M','3'), /* Dune Dynasty Map 3 (buildings on concrete). */
 	CC_DDPT = FOURCC('D','D','P','T'), /* Units on patrol or area guard. */
 	CC_DDRM = FOURCC('D','D','R','M'), /* Original or Replica rules. */
+	CC_DDSD = FOURCC('D','D','S','D'), /* A mission of Super Dune II. */
 	CC_DDSP = FOURCC('D','D','S','P'), /* The picture of the saved game. */
 	CC_DDS2 = FOURCC('D','D','S','2'), /* Dune Dynasty Scenario 2 (skirmish brain-type). */
 	CC_DDS3 = FOURCC('D','D','S','3'), /* Dune Dynasty Scenario 3 (stats). */

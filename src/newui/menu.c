@@ -453,6 +453,8 @@ MainMenu_Initialise(Widget *w)
 	/* Night may have turned fog of war on during the game. */
 	DayNight_RestoreFog();
 
+	Campaign_SelectSuperDune2(false);
+
 	Menu_LoadPalette();
 	Widget_SetCurrentWidget(0);
 
@@ -654,23 +656,25 @@ MainMenu_IsDirty(Widget *w)
 void
 MainMenu_SelectCampaign(int campaignID, int delta)
 {
-	if (delta > 0) {
-		if (campaignID <= CAMPAIGNID_MULTIPLAYER)
-			campaignID = CAMPAIGNID_MULTIPLAYER;
+	do {
+		if (delta > 0) {
+			if (campaignID <= CAMPAIGNID_MULTIPLAYER)
+				campaignID = CAMPAIGNID_MULTIPLAYER;
 
-		campaignID++;
+			campaignID++;
 
-		if (campaignID >= g_campaign_total)
-			campaignID = CAMPAIGNID_DUNE_II;
-	} else if (delta < 0) {
-		campaignID--;
+			if (campaignID >= g_campaign_total)
+				campaignID = CAMPAIGNID_DUNE_II;
+		} else if (delta < 0) {
+			campaignID--;
 
-		if (campaignID < 0)
-			campaignID = g_campaign_total - 1;
+			if (campaignID < 0)
+				campaignID = g_campaign_total - 1;
 
-		if (campaignID <= CAMPAIGNID_MULTIPLAYER)
-			campaignID = CAMPAIGNID_DUNE_II;
-	}
+			if (campaignID <= CAMPAIGNID_MULTIPLAYER)
+				campaignID = CAMPAIGNID_DUNE_II;
+		}
+	} while (Campaign_IsSuperDune2(campaignID));
 
 	g_campaign_selected = campaignID;
 }
@@ -883,10 +887,42 @@ PickMode_Loop(void)
 
 /*--------------------------------------------------------------*/
 
+/* With Super Dune II installed, the Fremen and the Sardaukar are below the three great houses. */
+static const struct {
+	enum HouseType houseID;
+	float x, y;
+} s_fiveHouses[] = {
+	{ HOUSE_ATREIDES,   30.5f,  38.0f },
+	{ HOUSE_ORDOS,     126.5f,  38.0f },
+	{ HOUSE_HARKONNEN, 222.5f,  38.0f },
+	{ HOUSE_FREMEN,     78.5f, 108.0f },
+	{ HOUSE_SARDAUKAR, 174.5f, 108.0f },
+};
+
+#define FIVE_HOUSES_W   67.2f
+#define FIVE_HOUSES_H   70.0f
+
+static bool
+PickHouse_HasFiveHouses(void)
+{
+	if (!g_replicaMode || g_campaign_selected != CAMPAIGNID_DUNE_II || !Campaign_HasSuperDune2())
+		return false;
+
+	for (unsigned int i = 0; i < lengthof(s_fiveHouses); i++) {
+		if (!Video_HasHouseShield(s_fiveHouses[i].houseID))
+			return false;
+	}
+
+	return true;
+}
+
 static void
 PickHouse_Initialise(void)
 {
 	const int offsetX[3] = { 16, 112, 208 };
+
+	/* When another house is picked after all. */
+	Campaign_SelectSuperDune2(false);
 
 	for (enum HouseType houseID = HOUSE_HARKONNEN; houseID < HOUSE_NEUTRAL; houseID++) {
 		Widget *w = GUI_Widget_Get_ByIndex(pick_house_widgets, houseID);
@@ -899,8 +935,21 @@ PickHouse_Initialise(void)
 		if (houseID != HOUSE_INVALID) {
 			Widget *w = GUI_Widget_Get_ByIndex(pick_house_widgets, houseID);
 			w->offsetX = offsetX[i];
+			w->offsetY = 56;
+			w->width = 96;
+			w->height = 104;
 			GUI_Widget_MakeVisible(w);
 		}
+	}
+
+	for (unsigned int i = 0; PickHouse_HasFiveHouses() && i < lengthof(s_fiveHouses); i++) {
+		Widget *w = GUI_Widget_Get_ByIndex(pick_house_widgets, s_fiveHouses[i].houseID);
+
+		w->offsetX = (int)s_fiveHouses[i].x;
+		w->offsetY = (int)s_fiveHouses[i].y;
+		w->width = (int)FIVE_HOUSES_W;
+		w->height = (int)FIVE_HOUSES_H - 1;
+		GUI_Widget_MakeVisible(w);
 	}
 
 	g_strategicRegionBits = 0;
@@ -919,6 +968,19 @@ PickHouse_Draw(void)
 
 	if (g_campaign_list[g_campaign_selected].house[2] == HOUSE_INVALID)
 		Prim_FillRect_RGBA(208.0f, 50.0f, 208.0f + 96.0f, 150.0f, 0x00, 0x00, 0x00, 0xC0);
+
+	/* The picture has the three great houses; the others bring their own shield. */
+	for (int i = 0; g_replicaMode && i < 3; i++) {
+		if (g_campaign_list[g_campaign_selected].house[i] > HOUSE_ORDOS && g_campaign_list[g_campaign_selected].house[i] < HOUSE_NEUTRAL)
+			Video_DrawHouseShield(g_campaign_list[g_campaign_selected].house[i], 16 + 96 * i, 48, 96, 100);
+	}
+
+	if (PickHouse_HasFiveHouses()) {
+		Prim_FillRect_RGBA(0.0f, 37.0f, SCREEN_WIDTH, 178.0f, 0x00, 0x00, 0x00, 0xFF);
+
+		for (unsigned int i = 0; i < lengthof(s_fiveHouses); i++)
+			Video_DrawHouseShield(s_fiveHouses[i].houseID, s_fiveHouses[i].x, s_fiveHouses[i].y, FIVE_HOUSES_W, FIVE_HOUSES_H);
+	}
 
 	const Widget *w = GUI_Widget_Get_ByIndex(pick_house_widgets, 10);
 	uint8 fg = (w->state.hover1) ? 130 : 133;
@@ -960,6 +1022,9 @@ PickHouse_Loop(void)
 			g_playerHouseID = widgetID & (~0x8000);
 			g_scenarioID = 1;
 
+			Campaign_SelectSuperDune2(g_playerHouseID == HOUSE_FREMEN || g_playerHouseID == HOUSE_SARDAUKAR);
+			Campaign_Load();
+
 			/* Fremen, Sardaukar, and Mercenaries don't have special house samples. */
 			if (g_playerHouseID <= HOUSE_ORDOS) {
 				Audio_LoadSampleSet(SAMPLESET_BENE_GESSERIT);
@@ -973,6 +1038,9 @@ PickHouse_Loop(void)
 				Timer_Sleep(1);
 
 			Audio_LoadSampleSet(g_table_houseInfo[g_playerHouseID].sampleSet);
+
+			/* This screen still has to fade out. */
+			Campaign_SelectSuperDune2(false);
 
 			return MENU_CONFIRM_HOUSE;
 
@@ -1047,7 +1115,12 @@ Security_InputLoop(enum HouseType houseID, MentatState *mentat)
 static void
 Briefing_Initialise(enum MenuAction menu, MentatState *mentat)
 {
-	const enum MentatID mentatID = (menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : g_table_houseInfo[g_playerHouseID].mentat;
+	if (menu == MENU_CONFIRM_HOUSE) {
+		Campaign_SelectSuperDune2(g_playerHouseID == HOUSE_FREMEN || g_playerHouseID == HOUSE_SARDAUKAR);
+		Campaign_Load();
+	}
+
+	const enum MentatID mentatID = (menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : Mentat_GetForHouse(g_playerHouseID);
 
 	Sprites_InitMentat(mentatID);
 
@@ -1074,7 +1147,7 @@ Briefing_Initialise(enum MenuAction menu, MentatState *mentat)
 static void
 Briefing_Draw(enum MenuAction curr_menu, MentatState *mentat)
 {
-	const enum MentatID mentatID = (curr_menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : g_table_houseInfo[g_playerHouseID].mentat;
+	const enum MentatID mentatID = (curr_menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : Mentat_GetForHouse(g_playerHouseID);
 
 	Mentat_DrawBackground(mentatID);
 	MentatBriefing_DrawWSA(mentat, Video_GetMentatScreenTop(), 184 + Video_GetMentatExtraWidth(), Video_GetMentatScreenHeight());
@@ -1103,7 +1176,7 @@ static enum MenuAction
 Briefing_Loop(enum MenuAction curr_menu, enum HouseType houseID, MentatState *mentat)
 {
 	const int64_t curr_ticks = Timer_GetTicks();
-	const enum MentatID mentatID = (curr_menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : g_table_houseInfo[g_playerHouseID].mentat;
+	const enum MentatID mentatID = (curr_menu == MENU_CONFIRM_HOUSE) ? MENTAT_BENE_GESSERIT : Mentat_GetForHouse(g_playerHouseID);
 
 	bool redraw = false;
 	int widgetID = 0;
