@@ -1201,7 +1201,7 @@ Server_Recv_ActivateStructureAbility(enum HouseType houseID, const unsigned char
 		Server_Recv_SendStarportOrder(s);
 	} else if (s->o.type == STRUCTURE_REPAIR) {
 		if (s->o.linkedID != 0xFF)
-			Structure_Server_SetState(s, STRUCTURE_STATE_READY);
+			Structure_Server_EjectRepaired(s);
 	}
 }
 

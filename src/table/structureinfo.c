@@ -827,7 +827,7 @@ const StructureInfo g_table_structureInfo_original[STRUCTURE_MAX] = {
 		/* hitpoints            */ 450,
 		/* fogUncoverRadius     */ 4,
 		/* spriteID             */ SHAPE_REFINERY,
-		/* buildCredits         */ 400,
+		/* buildCredits         */ 300,      /* Original mode: 400. */
 		/* buildTime            */ 80,
 		/* availableCampaign    */ { 1, 1, 1, 1, 1, 1 },
 		/* structuresRequired   */ FLAG_STRUCTURE_WINDTRAP,

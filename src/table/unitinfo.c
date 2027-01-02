@@ -37,7 +37,7 @@ const UnitInfo g_table_unitInfo_original[UNIT_MAX] = {
 		/* priority             */ true
 		},
 		/* spawnChance          */ 0,
-		/* hitpoints            */ 100,
+		/* hitpoints            */ 130,      /* Original mode: 100. */
 		/* fogUncoverRadius     */ 0,
 		/* spriteID             */ SHAPE_CARRYALL,
 		/* buildCredits         */ 800,

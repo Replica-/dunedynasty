@@ -109,6 +109,10 @@ extern bool Structure_Damage(Structure *s, uint16 damage, uint16 range);
 extern bool Structure_IsUpgradable(Structure *s);
 extern bool Structure_ConnectWall(uint16 position, bool recurse);
 extern struct Unit *Structure_GetLinkedUnit(Structure *s);
+extern bool Structure_RepairWaitsForCarryall(const Structure *s);   /* A repaired unit stays in a little longer. */
+extern int Structure_GetRepairWaitSeconds(const Structure *s);      /* What is left of that, or 0. */
+extern void Structure_StartRepair(const Structure *s);
+extern void Structure_Server_EjectRepaired(Structure *s);           /* The player wants it out now. */
 extern void Structure_UntargetMe(Structure *s);
 extern uint16 Structure_FindFreePosition(Structure *s, bool checkForSpice);
 extern void Structure_Remove(Structure *s);

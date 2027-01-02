@@ -287,8 +287,13 @@ uint16 Script_Unit_Pickup(ScriptEngine *script)
 				s->countDown = 0;
 			}
 
+			/* Replica: from the repair yard to its rally point, if it has one. */
+			if (g_replicaMode && s->o.type == STRUCTURE_REPAIR && s->rallyPoint != 0xFFFF
+					&& House_IsHuman(s->o.houseID) && u2->o.type != UNIT_HARVESTER) {
+				u->targetMove = Tools_Index_Encode(s->rallyPoint, IT_TILE);
+
 			/* Check if the unit has a return-to position or try to find spice in case of a harvester */
-			if (u2->targetLast.x != 0 || u2->targetLast.y != 0) {
+			} else if (u2->targetLast.x != 0 || u2->targetLast.y != 0) {
 				u->targetMove = Tools_Index_Encode(Tile_PackTile(u2->targetLast), IT_TILE);
 			} else if (u2->o.type == UNIT_HARVESTER && !House_IsHuman(Unit_GetHouseID(u2))) {
 				uint16 packedSpicePos;

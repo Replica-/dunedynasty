@@ -277,6 +277,9 @@ uint16 Script_Structure_Unknown0C5A(ScriptEngine *script)
 		return 1;
 	}
 
+	/* The script then calls a carryall, and tries this again a second later. */
+	if (Structure_RepairWaitsForCarryall(s)) return 0;
+
 	position = Structure_FindFreePosition(s, u->o.type == UNIT_HARVESTER);
 	if (position == 0) return 0;
 

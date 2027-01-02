@@ -4,12 +4,13 @@
 
 #include "daynight.h"
 #include "sandstorm.h"
+#include "structure.h"
 #include "unit.h"
 
 bool g_replicaMode = true;
 
-/* The numbers in g_table_unitInfo_original are those of Replica.  A number that is neither
- * was set by a campaign, and stays.
+/* The numbers in g_table_unitInfo_original and g_table_structureInfo_original are those of
+ * Replica.  A number that is neither was set by a campaign, and stays.
  */
 #define PICK(field, replica, original) \
 	do { \
@@ -20,12 +21,18 @@ bool g_replicaMode = true;
 void
 ReplicaMode_ApplyStats(void)
 {
+	StructureInfo *refinery = &g_table_structureInfo[STRUCTURE_REFINERY];
 	UnitInfo *worm = &g_table_unitInfo[UNIT_SANDWORM];
+	UnitInfo *carryall = &g_table_unitInfo[UNIT_CARRYALL];
 	UnitInfo *thopter = &g_table_unitInfo[UNIT_ORNITHOPTER];
+
+	PICK(refinery->o.buildCredits, 300, 400);
 
 	PICK(worm->o.hitpoints, 500, 1000);
 	PICK(worm->movingSpeedFactor, 7, 35);
 	PICK(worm->turningSpeed, 2, 3);
+
+	PICK(carryall->o.hitpoints, 130, 100);
 
 	PICK(thopter->movingSpeedFactor, 115, 150);
 	PICK(thopter->damage, 36, 50);

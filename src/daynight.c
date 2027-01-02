@@ -381,7 +381,8 @@ enum LightKind {
 	LIGHT_HEADLIGHT,
 	LIGHT_FOOT,
 	LIGHT_SQUAD,
-	LIGHT_FLYER,
+	LIGHT_THRUSTERS,
+	LIGHT_AIRCRAFT,
 	LIGHT_BUILDING,
 	LIGHT_EXPLOSION,
 	LIGHT_MUZZLE
@@ -573,7 +574,9 @@ DN_GatherLights(void)
 			continue;
 
 		const int first = s_numLights;
-		const float strength = (ui->movementType == MOVEMENT_WINGER) ? 1.0f : DN_UnitLight(u);
+		const bool lamps = (ui->movementType != MOVEMENT_WINGER)
+			|| (g_replicaMode && (u->o.type == UNIT_CARRYALL || u->o.type == UNIT_ORNITHOPTER));
+		const float strength = lamps ? DN_UnitLight(u) : 1.0f;
 
 		if (strength <= 0.0f)
 			continue;
@@ -585,13 +588,18 @@ DN_GatherLights(void)
 			const bool squad = (u->o.type == UNIT_INFANTRY || u->o.type == UNIT_TROOPERS);
 
 			DN_AddLight(x, y, sinf(a), -cosf(a), 0, squad ? LIGHT_SQUAD : LIGHT_FOOT);
+		} else if (lamps && ui->movementType == MOVEMENT_WINGER) {
+			/* A spotlight on the ground ahead, and floodlights on what is below. */
+			const float a = (float)(uint8)Shape_SmoothOrientation(&u->orientation[0]) * 2.0f * PI_F / 256.0f;
+
+			DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_AIRCRAFT);
 		} else if (ui->movementType == MOVEMENT_WINGER) {
-			/* Flyers carry no light, but the tax frigate's thrusters glow. */
+			/* The others carry no light, but the tax frigate's thrusters glow. */
 			const float thrust = Tithe_GetThrust(u);
 
 			if (thrust > 0.0f) {
-				DN_AddLight(x, y, 0.0f, 0.0f, 0, LIGHT_FLYER);
-				if (s_numLights > 0 && s_lights[s_numLights - 1].kind == LIGHT_FLYER)
+				DN_AddLight(x, y, 0.0f, 0.0f, 0, LIGHT_THRUSTERS);
+				if (s_numLights > 0 && s_lights[s_numLights - 1].kind == LIGHT_THRUSTERS)
 					s_lights[s_numLights - 1].strength = thrust;
 			}
 		} else {
@@ -601,7 +609,7 @@ DN_GatherLights(void)
 			DN_AddLight(x, y, sinf(a), -cosf(a), 0, LIGHT_HEADLIGHT);
 		}
 
-		if (ui->movementType != MOVEMENT_WINGER && s_numLights > first)
+		if (lamps && s_numLights > first)
 			s_lights[first].strength = strength;
 
 		if (DayNight_RadarHelpsLights(Unit_GetHouseID(u))) {
@@ -750,8 +758,14 @@ DN_PaintLight(const Light *l, float darkness)
 			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 5.0f, 14.0f, 7.8f * W, 22.1f * R - 4.0f, 0.88f * W, 0.80f * l->strength, darkness);
 			break;
 
-		case LIGHT_FLYER:
-			/* Its thrusters. */
+		case LIGHT_AIRCRAFT:
+			/* Floodlights all round it, and a wide spotlight, which is brightest where it meets the ground. */
+			DN_SoftLight(cx, cy, 66.0f * W, 0.80f * l->strength, darkness);
+			DN_Beam((float)cx, (float)cy, l->dx, l->dy, 4.0f, 8.0f, 7.0f * W, 36.0f * R, 0.45f * W, 0.60f * l->strength, darkness);
+			DN_SoftLight((int)(cx + l->dx * 20.0f * R), (int)(cy + l->dy * 20.0f * R), 36.0f * W, 0.65f * l->strength, darkness);
+			break;
+
+		case LIGHT_THRUSTERS:
 			DN_SoftLight(cx, cy, 34.0f * W, 0.18f * l->strength, darkness);
 			break;
 

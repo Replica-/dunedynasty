@@ -808,6 +808,83 @@ Structure_Server_SetState(Structure *s, enum StructureState state)
 	Structure_UpdateMap(s);
 }
 
+/* Replica: a repair yard calls a carryall for a player's unit that it has repaired, and
+ * keeps the unit until it is fetched, for 30 seconds at most.  Not saved: after loading a
+ * game the 30 seconds begin again.
+ */
+#define REPAIR_WAIT_TICKS (30 * 60)
+
+static struct {
+	uint16 unit;        /* Index + 1 of the unit that waits, 0 is none. */
+	int64_t start;
+	bool eject;
+} s_repairWait[STRUCTURE_INDEX_MAX_HARD];
+
+static bool
+Structure_HouseHasCarryall(enum HouseType houseID)
+{
+	PoolFindStruct find;
+
+	for (const Unit *u = Unit_FindFirst(&find, houseID, UNIT_CARRYALL); u != NULL; u = Unit_FindNext(&find)) {
+		/* Those that bring reinforcements leave again. */
+		if (!u->o.flags.s.byScenario)
+			return true;
+	}
+
+	return false;
+}
+
+bool
+Structure_RepairWaitsForCarryall(const Structure *s)
+{
+	if (!g_replicaMode || s->o.type != STRUCTURE_REPAIR || s->o.linkedID == 0xFF || !House_IsHuman(s->o.houseID))
+		return false;
+
+	const Unit *u = Unit_Get_ByIndex(s->o.linkedID);
+	const int w = s->o.index;
+
+	if (s_repairWait[w].unit != u->o.index + 1 || s_repairWait[w].start > g_timerGame) {
+		s_repairWait[w].unit = u->o.index + 1;
+		s_repairWait[w].start = g_timerGame;
+		s_repairWait[w].eject = false;
+	}
+
+	/* It has to be taken somewhere: to the rally point, or back to where it came from. */
+	const bool back = (u->targetLast.x != 0 || u->targetLast.y != 0);
+
+	if (!back && (s->rallyPoint == 0xFFFF || u->o.type == UNIT_HARVESTER))
+		return false;
+
+	return !s_repairWait[w].eject
+		&& g_timerGame - s_repairWait[w].start < REPAIR_WAIT_TICKS
+		&& Structure_HouseHasCarryall(s->o.houseID);
+}
+
+int
+Structure_GetRepairWaitSeconds(const Structure *s)
+{
+	if (s->state != STRUCTURE_STATE_READY || !Structure_RepairWaitsForCarryall(s))
+		return 0;
+
+	return (int)((REPAIR_WAIT_TICKS - (g_timerGame - s_repairWait[s->o.index].start) + 59) / 60);
+}
+
+void
+Structure_Server_EjectRepaired(Structure *s)
+{
+	Structure_RepairWaitsForCarryall(s);
+	s_repairWait[s->o.index].eject = true;
+	s->o.script.delay = 0;
+	Structure_Server_SetState(s, STRUCTURE_STATE_READY);
+}
+
+/* The unit has just come in, perhaps the same one as the last time. */
+void
+Structure_StartRepair(const Structure *s)
+{
+	s_repairWait[s->o.index].unit = 0;
+}
+
 bool
 Structure_SupportsRallyPoints(enum StructureType s)
 {

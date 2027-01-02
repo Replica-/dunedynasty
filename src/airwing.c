@@ -690,6 +690,12 @@ Airwing_DrawIcons(void)
 			units[n++] = u;
 	}
 
+	/* Not those that only bring reinforcements. */
+	for (const Unit *u = Unit_FindFirst(&find, g_playerHouseID, UNIT_CARRYALL); u != NULL && n < MAX_ICONS; u = Unit_FindNext(&find)) {
+		if (g_replicaMode && !u->o.flags.s.isNotOnMap && !u->o.flags.s.byScenario)
+			units[n++] = u;
+	}
+
 	for (const Unit *u = Unit_FindFirst(&find, g_playerHouseID, UNIT_HARVESTER); u != NULL && n < MAX_ICONS; u = Unit_FindNext(&find)) {
 		if (Airwing_IsIdleHarvester(u))
 			units[n++] = u;
@@ -736,6 +742,7 @@ Airwing_DrawIcons(void)
 
 		/* What it is doing. */
 		const char *tag = (u->o.type == UNIT_HARVESTER) ? "IDLE"
+			: (u->o.type == UNIT_CARRYALL) ? ((u->o.linkedID != 0xFF) ? "LOADED" : (u->targetMove != 0) ? "CALLED" : "READY")
 			: (u->actionID == ACTION_AREA_GUARD) ? "PATROL" : "HUNT";
 
 		GUI_DrawText_Wrapper(NULL, 0, 0, (u->o.type == UNIT_HARVESTER) ? 6 : 15, 0, 0x21);
@@ -764,7 +771,10 @@ Airwing_Click(int mouseX, int mouseY, bool add)
 		if (u == NULL || !u->o.flags.s.used || u->o.flags.s.isNotOnMap || Unit_GetHouseID(u) != g_playerHouseID)
 			return true;
 
-		if (add) {
+		/* A carryall takes no orders, so it is only shown. */
+		if (u->o.type == UNIT_CARRYALL) {
+			Map_CentreViewport(u->o.position.x >> 4, u->o.position.y >> 4);
+		} else if (add) {
 			if (Unit_IsSelected(u))
 				Unit_Unselect(u);
 			else

@@ -1487,6 +1487,9 @@ uint8 Unit_MovementStringToType(const char *name)
 	return MOVEMENT_INVALID;
 }
 
+/* Where each unit was when it was sent to a repair yard: a carryall takes it back there. */
+static tile32 s_repairFrom[UNIT_INDEX_MAX];
+
 /**
  * Create a new Unit.
  *
@@ -1511,6 +1514,11 @@ Unit *Unit_Create(uint16 index, uint8 typeID, uint8 houseID, tile32 position, in
 
 	u->o.houseID = houseID;
 	Patrol_Clear(u);
+
+	if (u->o.index < UNIT_INDEX_MAX) {
+		s_repairFrom[u->o.index].x = 0;
+		s_repairFrom[u->o.index].y = 0;
+	}
 
 	Unit_SetOrientation(u, orientation, true, 0);
 	Unit_SetOrientation(u, orientation, true, 1);
@@ -1809,6 +1817,13 @@ uint16 Unit_IsValidMovementIntoStructure(Unit *unit, Structure *s)
  * @param u The unit to set the destination for.
  * @param destination The destination (encoded index).
  */
+/* Replica: launchers can't fire at carryalls. */
+static bool
+Unit_LeavesAlone(const Unit *unit, const Unit *target)
+{
+	return g_replicaMode && target != NULL && unit->o.type == UNIT_LAUNCHER && target->o.type == UNIT_CARRYALL;
+}
+
 void Unit_SetDestination(Unit *u, uint16 destination)
 {
 	Structure *s;
@@ -1847,6 +1862,9 @@ void Unit_SetDestination(Unit *u, uint16 destination)
 		}
 	}
 
+	if (s != NULL && s->o.type == STRUCTURE_REPAIR && u->o.index < UNIT_INDEX_MAX)
+		s_repairFrom[u->o.index] = u->o.position;
+
 	u->targetMove = destination;
 	u->route[0]   = 0xFF;
 }
@@ -1873,7 +1891,7 @@ uint16 Unit_GetTargetUnitPriority(Unit *unit, Unit *target)
 	if ((target->o.seenByHouses & (1 << Unit_GetHouseID(unit))) == 0) return 0;
 
 	if (House_AreAllied(Unit_GetHouseID(unit), Unit_GetHouseID(target))) return 0;
-	if (Unit_IsOffLimits(Unit_GetHouseID(unit), target)) return 0;
+	if (Unit_IsOffLimits(Unit_GetHouseID(unit), target) || Unit_LeavesAlone(unit, target)) return 0;
 
 	unitInfo   = &g_table_unitInfo[unit->o.type];
 	targetInfo = &g_table_unitInfo[target->o.type];
@@ -2897,6 +2915,7 @@ void Unit_SetTarget(Unit *unit, uint16 encoded)
 	}
 
 	if (Unit_IsOffLimits(Unit_GetHouseID(unit), Tools_Index_GetUnit(encoded))) return;
+	if (Unit_LeavesAlone(unit, Tools_Index_GetUnit(encoded))) return;
 
 	if (Tools_Index_Encode(unit->o.index, IT_UNIT) == encoded) {
 		encoded = Tools_Index_Encode(Tile_PackTile(unit->o.position), IT_TILE);
@@ -3332,6 +3351,14 @@ bool Unit_Move(Unit *unit, uint16 distance)
 						unit->targetPreLast.y = 0;
 						unit->targetLast.x    = 0;
 						unit->targetLast.y    = 0;
+
+						if (g_replicaMode && s->o.type == STRUCTURE_REPAIR && unit->o.index < UNIT_INDEX_MAX
+								&& House_IsHuman(Unit_GetHouseID(unit))) {
+							unit->targetLast = s_repairFrom[unit->o.index];
+							s_repairFrom[unit->o.index].x = 0;
+							s_repairFrom[unit->o.index].y = 0;
+						}
+
 						Unit_EnterStructure(unit, s);
 						return true;
 					}
@@ -4309,6 +4336,8 @@ void Unit_EnterStructure(Unit *unit, Structure *s)
 
 		if (s->o.type == STRUCTURE_REPAIR) {
 			uint16 countDown;
+
+			Structure_StartRepair(s);
 
 			countDown = ((ui->o.hitpoints - unit->o.hitpoints) * 256 / ui->o.hitpoints) * (ui->o.buildTime << 6) / 256;
 

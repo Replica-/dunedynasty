@@ -33,6 +33,7 @@
 #include "../pool/pool_unit.h"
 #include "../string.h"
 #include "../table/widgetinfo.h"
+#include "../replicamode.h"
 #include "../timer/timer.h"
 #include "../unit.h"
 #include "../video/video.h"
@@ -512,6 +513,18 @@ ActionPanel_DrawStats(int y, const char *title, const StatsRow *rows, int num_ro
 	return bottom;
 }
 
+/* Replica: the player's repair yard that is selected, if there is a unit in it to send out. */
+static Structure *
+ActionPanel_RepairToEject(void)
+{
+	if (!g_replicaMode || Unit_GetForActionPanel() != NULL)
+		return NULL;
+
+	Structure *s = Structure_Get_ByPackedTile(g_selectionPosition);
+
+	return (s != NULL && s->o.type == STRUCTURE_REPAIR && s->o.houseID == g_playerHouseID && s->o.linkedID != 0xFF) ? s : NULL;
+}
+
 void
 ActionPanel_DrawStructureDescription(Structure *s)
 {
@@ -558,7 +571,21 @@ ActionPanel_DrawStructureDescription(Structure *s)
 				percent = (steps - (s->countDown >> 8)) * 100 / steps;
 
 				Video_DrawShapePreview(g_table_unitInfo[u->o.type].o.spriteID, STATS_LEFT, y + 9, STATS_RIGHT - STATS_LEFT, 26);
-				GUI_DrawText_Wrapper(String_Get_ByIndex(STR_D_DONE), 18, y + 36, 29, 0, 0x11, percent);
+
+				const int wait = Structure_GetRepairWaitSeconds(s);
+
+				if (wait > 0)
+					GUI_DrawText_Wrapper("Pickup %d", 18, y + 36, 29, 0, 0x11, wait);
+				else
+					GUI_DrawText_Wrapper(String_Get_ByIndex(STR_D_DONE), 18, y + 36, 29, 0, 0x11, percent);
+
+				Widget *eject = ActionPanel_GetLocateButton();
+
+				if (eject != NULL && ActionPanel_RepairToEject() == s) {
+					eject->offsetY = y + 36 + 11;
+					eject->state.selected = false;
+					GUI_Widget_MakeVisible(eject);
+				}
 			}
 			break;
 
@@ -666,6 +693,13 @@ ActionPanel_LocateClick(Widget *w)
 {
 	VARIABLE_NOT_USED(w);
 
+	const Structure *repair = ActionPanel_RepairToEject();
+
+	if (repair != NULL) {
+		Client_Send_EjectRepairFacility(&repair->o);
+		return true;
+	}
+
 	const Unit *ref = Unit_GetForActionPanel();
 
 	if (ref != NULL && Unit_GetHouseID(ref) != g_playerHouseID)
@@ -702,7 +736,9 @@ static void
 ActionPanel_DrawLocateButton(Widget *w)
 {
 	const Screen oldScreenID = g_screenActiveID;
-	const bool active = Viewport_LocateActive(Unit_GetForActionPanel());
+	const bool eject = (ActionPanel_RepairToEject() != NULL);
+	const bool active = !eject && Viewport_LocateActive(Unit_GetForActionPanel());
+	const char *text = eject ? "Eject" : active ? "Hide" : "Target";
 	const bool buttonDown = w->state.hover2;
 	int y = w->offsetY;
 
@@ -710,7 +746,7 @@ ActionPanel_DrawLocateButton(Widget *w)
 		GFX_Screen_SetActive(SCREEN_1);
 
 	if (ActionPanel_HasLargePortrait()) {
-		ActionPanel_DrawButton(w, active ? "Hide" : "Target", active ? 0x6 : (buttonDown ? 0xE : 0xF));
+		ActionPanel_DrawButton(w, text, active ? 0x6 : (buttonDown ? 0xE : 0xF));
 
 		if (oldScreenID == SCREEN_0)
 			GFX_Screen_SetActive(SCREEN_0);
@@ -722,7 +758,7 @@ ActionPanel_DrawLocateButton(Widget *w)
 	/* 20% taller pixels. */
 	y += (w->height >= 12) ? 2 : 1;
 
-	GUI_DrawText_Wrapper(active ? "Hide" : "Target",
+	GUI_DrawText_Wrapper(text,
 			w->offsetX + w->width / 2, y,
 			active ? 0x6 : (buttonDown ? 0xE : 0xF), 0, 0x121);
 
@@ -730,7 +766,8 @@ ActionPanel_DrawLocateButton(Widget *w)
 		GFX_Screen_SetActive(SCREEN_0);
 }
 
-/* The button under the stats of an enemy unit that points at it with a line.
+/* The button under the stats of an enemy unit that points at it with a line, and the one
+ * that sends a unit out of the repair yard.
  * It is made like the unit command buttons, and is linked to the game
  * widgets again whenever those have been rebuilt.
  */

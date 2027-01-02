@@ -75,11 +75,16 @@ __Gameplay / AI__
 - Units cast shadows in the shape of their sprites (or 3D models), which move with the sun
 - Tank turrets turn smoothly with the sprites too
 - At night each vehicle has one wide headlight beam in front of its hull. A squad of infantry or troopers shares one wide light, and single soldiers carry a wide flashlight
+- Carryalls and ornithopters have floodlights that light up the ground below them, and a spotlight that shines on the ground ahead
 - While your radar is on, the lights of your units reach 20% further at night, and show you more of what is ahead
 - At night every shot lights up the ground around the muzzle for a moment
 - Trikes see 8 tiles far, almost three times as far as a tank, and raider trikes 9, further than any other unit. Quads see 5
 - Fighting units on the ground have two more orders. Area Guard (E) makes them go for enemies that come near, and then return to their post. Patrol (P) sends them back and forth between where they are and a place you pick; they attack what comes into range on the way, then go on with their round (`--test-patrol` tests both)
 - A harvester costs you 100 credits more than it costs the computer
+- A repair yard calls a carryall for your unit once it is repaired, which takes it to the yard's rally point, or back to where it came from. If none has fetched it after 30 seconds, or you have no carryall, the unit drives out by itself; the Eject button sends it out at once, repaired or not
+- Launchers can't fire at carryalls, and carryalls have 30% more hitpoints
+- Your carryalls are shown in the bottom left corner next to your ornithopters, with their health and whether they are ready, called or loaded. Click one to see where it is
+- A refinery costs 300 credits instead of 400, for you and the computer alike
 - Wear from the sand stops at half of a unit's hitpoints, and units no longer talk as if they were under attack because of it
 - Sandworms no longer dive out of sight as soon as their prey reaches rock: they go for something else or wander about, and only look for other sand after a minute, never while you are watching
 - At night the marks on a refinery's landing pad glow in the colour of its house while they flash
