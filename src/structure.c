@@ -809,10 +809,10 @@ Structure_Server_SetState(Structure *s, enum StructureState state)
 }
 
 /* Replica: a repair yard calls a carryall for a player's unit that it has repaired, and
- * keeps the unit until it is fetched, for 30 seconds at most.  Not saved: after loading a
- * game the 30 seconds begin again.
+ * keeps the unit until it is fetched, for so many seconds at most (an option).  Not saved:
+ * after loading a game the wait begins again.
  */
-#define REPAIR_WAIT_TICKS (30 * 60)
+int g_repairPickupWait = 5;
 
 static struct {
 	uint16 unit;        /* Index + 1 of the unit that waits, 0 is none. */
@@ -856,7 +856,7 @@ Structure_RepairWaitsForCarryall(const Structure *s)
 		return false;
 
 	return !s_repairWait[w].eject
-		&& g_timerGame - s_repairWait[w].start < REPAIR_WAIT_TICKS
+		&& g_timerGame - s_repairWait[w].start < 60 * (int64_t)g_repairPickupWait
 		&& Structure_HouseHasCarryall(s->o.houseID);
 }
 
@@ -866,7 +866,7 @@ Structure_GetRepairWaitSeconds(const Structure *s)
 	if (s->state != STRUCTURE_STATE_READY || !Structure_RepairWaitsForCarryall(s))
 		return 0;
 
-	return (int)((REPAIR_WAIT_TICKS - (g_timerGame - s_repairWait[s->o.index].start) + 59) / 60);
+	return (int)((60 * (int64_t)g_repairPickupWait - (g_timerGame - s_repairWait[s->o.index].start) + 59) / 60);
 }
 
 void

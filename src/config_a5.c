@@ -17,6 +17,7 @@
 #include "daynight.h"
 #include "terrain.h"
 #include "sandstorm.h"
+#include "structure.h"
 #include "msglog.h"
 #include "tithe.h"
 #include "enhancement.h"
@@ -141,6 +142,7 @@ static const GameOption s_game_option[] = {
 	{ "game",   "hints",            CONFIG_BOOL,    .d._bool = &g_gameConfig.hints },
 	{ "game",   "auto_save",        CONFIG_BOOL,    .d._bool = &g_auto_save },
 	{ "game",   "campaign",         CONFIG_CAMPAIGN,.d._int = &g_campaign_selected },
+	{ "game",   "repair_pickup_wait",   CONFIG_INT, .d._int = &g_repairPickupWait },
 	{ "game",   "house_colour",     CONFIG_STRING,  .d._string = g_house_colour },
 
 	{ "graphics",   "window_mode",      CONFIG_WINDOW_MODE,     .d._window_mode = &g_gameConfig.windowMode },

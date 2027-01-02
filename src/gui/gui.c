@@ -1734,6 +1734,15 @@ GUI_String_Get_ByIndex(int16 stringID)
 		case -72: onoff = enhancement_smooth_unit_animation; break;
 		case -73: onoff = enhancement_infantry_squad_death_animations; break;
 		case -74: onoff = enhancement_draw_target_lines; break;
+		case -75: {
+			static char wait[16];
+
+			if (g_repairPickupWait <= 0)
+				return "At once";
+
+			snprintf(wait, sizeof(wait), "%d seconds", g_repairPickupWait);
+			return wait;
+		}
 
 		default: break;
 	}

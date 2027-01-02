@@ -573,11 +573,13 @@ ActionPanel_DrawStructureDescription(Structure *s)
 				Video_DrawShapePreview(g_table_unitInfo[u->o.type].o.spriteID, STATS_LEFT, y + 9, STATS_RIGHT - STATS_LEFT, 26);
 
 				const int wait = Structure_GetRepairWaitSeconds(s);
+				const int text_x = g_replicaMode ? (STATS_LEFT + STATS_RIGHT) / 2 : 18;
+				const uint16 text_flags = g_replicaMode ? 0x111 : 0x11; /* Centred, or as in Dune II. */
 
 				if (wait > 0)
-					GUI_DrawText_Wrapper("Pickup %d", 18, y + 36, 29, 0, 0x11, wait);
+					GUI_DrawText_Wrapper("Pickup %d", text_x, y + 36, 29, 0, text_flags, wait);
 				else
-					GUI_DrawText_Wrapper(String_Get_ByIndex(STR_D_DONE), 18, y + 36, 29, 0, 0x11, percent);
+					GUI_DrawText_Wrapper(String_Get_ByIndex(STR_D_DONE), text_x, y + 36, 29, 0, text_flags, percent);
 
 				Widget *eject = ActionPanel_GetLocateButton();
 

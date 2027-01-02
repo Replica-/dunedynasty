@@ -14,6 +14,8 @@ language=ENG
 game_speed=4
 hints=1
 campaign=
+# Seconds that a repaired unit waits in the repair yard for a carryall (0 to 60).
+repair_pickup_wait=5
 # house_colour is the custom colour of your own house, as hex RRGGBB (e.g. FF8000).
 # The game always starts with the default colours; pick "Custom" in the House
 # Color option (or the colour picker) to use it.

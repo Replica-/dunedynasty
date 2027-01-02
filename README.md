@@ -81,7 +81,7 @@ __Gameplay / AI__
 - Trikes see 8 tiles far, almost three times as far as a tank, and raider trikes 9, further than any other unit. Quads see 5
 - Fighting units on the ground have two more orders. Area Guard (E) makes them go for enemies that come near, and then return to their post. Patrol (P) sends them back and forth between where they are and a place you pick; they attack what comes into range on the way, then go on with their round (`--test-patrol` tests both)
 - A harvester costs you 100 credits more than it costs the computer
-- A repair yard calls a carryall for your unit once it is repaired, which takes it to the yard's rally point, or back to where it came from. If none has fetched it after 30 seconds, or you have no carryall, the unit drives out by itself; the Eject button sends it out at once, repaired or not
+- A repair yard calls a carryall for your unit once it is repaired, which takes it to the yard's rally point, or back to where it came from. If none has fetched it after 5 seconds, or you have no carryall, the unit drives out by itself (the time is set by _Repair auto-eject_ in Game Controls, from at once to 60 seconds); the Eject button sends it out at once, repaired or not
 - Launchers can't fire at carryalls, and carryalls have 30% more hitpoints
 - Your carryalls are shown in the bottom left corner next to your ornithopters, with their health and whether they are ready, called or loaded. Click one to see where it is
 - A refinery costs 300 credits instead of 400, for you and the computer alike

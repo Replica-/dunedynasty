@@ -109,6 +109,8 @@ extern bool Structure_Damage(Structure *s, uint16 damage, uint16 range);
 extern bool Structure_IsUpgradable(Structure *s);
 extern bool Structure_ConnectWall(uint16 position, bool recurse);
 extern struct Unit *Structure_GetLinkedUnit(Structure *s);
+extern int g_repairPickupWait;   /* Seconds that a repaired unit waits for a carryall, 0 is not at all. */
+
 extern bool Structure_RepairWaitsForCarryall(const Structure *s);   /* A repaired unit stays in a little longer. */
 extern int Structure_GetRepairWaitSeconds(const Structure *s);      /* What is left of that, or 0. */
 extern void Structure_StartRepair(const Structure *s);

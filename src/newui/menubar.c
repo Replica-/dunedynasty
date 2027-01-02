@@ -21,6 +21,8 @@
 #include "../audio/audio.h"
 #include "../daynight.h"
 #include "../sandstorm.h"
+#include "../replicamode.h"
+#include "../structure.h"
 #include "../msglog.h"
 #include "../tithe.h"
 #include "../common_a5.h"
@@ -811,6 +813,7 @@ static const struct GameControl {
 	{ 1, 2, 60, 70, CONTROLS_SMALL_W,   0, STR_NULL, "Health bars" },
 	{ 1, 3, 64, 74, CONTROLS_SMALL_W,   0, STR_NULL, "Unit target lines" },
 	{ 1, 4, 63, 73, CONTROLS_SMALL_W,   0, STR_NULL, "Squad corpses" },
+	{ 1, 5, 65, 75, CONTROLS_W,         0, STR_NULL, "Repair auto-eject" }, /* Only in Replica mode. */
 
 	{ 2, 0, 40, 50, CONTROLS_W,         0, STR_NULL, "Control style" },
 	{ 2, 1, 41, 51, CONTROLS_W,         0, STR_NULL, "Mouse wheel" },
@@ -1124,6 +1127,9 @@ MenuBar_CreateGameControls(void)
 		if (c->label == 48 && !VideoA5_HardwareEffectsAvailable())
 			continue;
 
+		if (c->label == 65 && !g_replicaMode)
+			continue;
+
 		w = GUI_Widget_Allocate(c->label, 0, CONTROLS_LABEL_X, y, -2, STR_NULL);
 		w->parentID = g_gameControlWindowDesc.index;
 		w->data = (void *)((c->str != NULL) ? c->str : String_Get_ByIndex(c->stringID));
@@ -1417,6 +1423,20 @@ MenuBar_TickGameControls(void)
 		case 0x8000 | 72: enhancement_smooth_unit_animation = (enhancement_smooth_unit_animation == SMOOTH_UNIT_ANIMATION_DISABLE) ? SMOOTH_UNIT_ANIMATION_ENABLE : SMOOTH_UNIT_ANIMATION_DISABLE; break;
 		case 0x8000 | 73: enhancement_infantry_squad_death_animations ^= 0x1; break;
 		case 0x8000 | 74: enhancement_draw_target_lines ^= 0x1; break;
+
+		case 0x8000 | 75: { /* How long a repaired unit waits for a carryall. */
+			static const int seconds[] = { 0, 5, 10, 15, 20, 30, 45, 60 };
+			const int num = lengthof(seconds);
+			int i = 0;
+
+			/* The config file may hold something in between. */
+			while (i < num - 1 && seconds[i] < g_repairPickupWait)
+				i++;
+
+			w = GUI_Widget_Get_ByIndex(g_widgetLinkedListTail, 75);
+			g_repairPickupWait = seconds[(i + ((w->state.buttonState & 0x04) ? 1 : num - 1)) % num];
+			break;
+		}
 
 		default:
 			break;
